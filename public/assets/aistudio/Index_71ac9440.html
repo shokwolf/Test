@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.gold-api.com https://forex-data-feed.swissquote.com https://data-asg.goldprice.org https://open.er-api.com; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
+<meta name="theme-color" content="#0e2627">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="حاسبة الذهب والفضة">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="application-name" content="حاسبة الذهب والفضة">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230e2627'/%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffe48f'/%3E%3Cstop offset='.5' stop-color='%23e4b84d'/%3E%3Cstop offset='1' stop-color='%23a67814'/%3E%3C/linearGradient%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.5' stop-color='%23cfd8dc'/%3E%3Cstop offset='1' stop-color='%2388969e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M104 190h190l36 176H68z' fill='url(%23g)' stroke='%23fff3c4' stroke-width='6' stroke-linejoin='round'/%3E%3Cpath d='M218 144h190l36 176H182z' fill='url(%23s)' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round' opacity='.95'/%3E%3Ctext x='313' y='246' text-anchor='middle' font-family='serif' font-weight='bold' font-size='56' fill='%231e272c'%3E999.9%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%230e2627'/%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffe48f'/%3E%3Cstop offset='.5' stop-color='%23e4b84d'/%3E%3Cstop offset='1' stop-color='%23a67814'/%3E%3C/linearGradient%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.5' stop-color='%23cfd8dc'/%3E%3Cstop offset='1' stop-color='%2388969e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M104 190h190l36 176H68z' fill='url(%23g)' stroke='%23fff3c4' stroke-width='6' stroke-linejoin='round'/%3E%3Cpath d='M218 144h190l36 176H182z' fill='url(%23s)' opacity='.95'/%3E%3Ctext x='313' y='246' text-anchor='middle' font-family='serif' font-weight='bold' font-size='56' fill='%231e272c'%3E999.9%3C/text%3E%3C/svg%3E">
+<title>حاسبة الذهب والفضة — مباشر وأوفلاين</title>
+<style>
+:root{
+  --g:#0e2627;--t:#143334;--r:#2b5654;--iv:#f5eedb;--mu:#9db4ac;--ok:#5ad19a;--warn:#f5b749;--err:#f27c7c;--ink:#1d1606;
+  --ac:#e4b84d;--ac-hi:#ffd86b;--ac-glow:rgba(228,184,77,.42);--ac-tint:rgba(228,184,77,.16);
+  --ingot-bg:linear-gradient(180deg,#f7dc8a,#e0b13f 50%,#b98a1f);
+  --up:#5ad19a;--up-bg:rgba(90,209,154,.14);--up-bd:rgba(90,209,154,.4);
+  --dn:#f27c7c;--dn-bg:rgba(242,124,124,.14);--dn-bd:rgba(242,124,124,.4);
+  box-sizing:border-box;color-scheme:dark
+}
+body.silver{
+  --ac:#c6d1d8;--ac-hi:#f2f7fa;--ac-glow:rgba(207,216,220,.38);--ac-tint:rgba(207,216,220,.15);
+  --ingot-bg:linear-gradient(180deg,#f5f8fa,#cfd8dc 50%,#90a0a8);
+}
+*,*::before,*::after{box-sizing:inherit;margin:0;-webkit-tap-highlight-color:transparent}
+button,select,input{touch-action:manipulation}
+input,select,textarea{font-size:16px}
+input[type="text"],input[inputmode="decimal"],select{
+  -webkit-appearance:none;appearance:none;border-radius:0
+}
+select{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%239db4ac' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;
+  background-position:left 10px center;
+  padding-inline-end:26px !important;
+}
+body{
+  background:var(--g);color:var(--iv);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,sans-serif;
+  padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(38px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  min-height:100vh;min-height:100dvh;
+  -webkit-text-size-adjust:100%;
+  -webkit-font-smoothing:antialiased;
+  transition:background .2s;
+  overscroll-behavior-y:contain;
+}
+main{max-width:540px;margin:0 auto}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+h1{font:700 1.75rem/1.3 "Noto Naskh Arabic","Droid Arabic Naskh",serif}
+h2{font:700 1.15rem/1.4 "Noto Naskh Arabic","Droid Arabic Naskh",serif}
+.lead{color:var(--mu);font-size:.85rem;margin-bottom:12px}
+.reset{background:var(--t);color:var(--mu);border:1px solid var(--r);border-radius:10px;padding:7px 13px;font:600 .84rem/1.3 inherit;cursor:pointer;margin-top:4px;transition:border-color .15s,color .15s;white-space:nowrap;min-height:36px}
+.reset:hover,.reset:active{border-color:var(--ac);color:var(--ac)}
+
+.live-bar{background:var(--t);border:1px solid var(--r);border-radius:14px;padding:10px 12px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px}
+.live-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.status-pill{display:inline-flex;align-items:center;gap:7px;font-size:.79rem;font-weight:600;color:var(--iv)}
+.pulse{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(90,209,154,.6);animation:pulse 2s infinite;flex-shrink:0}
+.status-pill.offline .pulse{background:var(--warn);animation:none;box-shadow:none}
+.status-pill.loading .pulse{background:var(--ac);animation:pulse 1s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(90,209,154,.55)}70%{box-shadow:0 0 0 7px rgba(90,209,154,0)}100%{box-shadow:0 0 0 0 rgba(90,209,154,0)}}
+
+.live-ctrls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seg-rate{display:inline-flex;background:rgba(14,38,39,.65);border:1px solid var(--r);border-radius:8px;padding:2px;gap:2px}
+.rate-btn{border:0;background:transparent;color:var(--mu);border-radius:6px;padding:4px 9px;font:700 .75rem/1.2 inherit;cursor:pointer;transition:all .15s;font-variant-numeric:tabular-nums;min-height:28px}
+.rate-btn.active{background:var(--ac-tint);color:var(--ac-hi);border:1px solid rgba(228,184,77,.45)}
+.mini-btn{background:rgba(43,86,84,.55);color:var(--iv);border:1px solid var(--r);border-radius:8px;padding:5px 10px;font:600 .77rem/1.3 inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all .15s;white-space:nowrap;min-height:32px}
+.mini-btn:hover,.mini-btn:active{border-color:var(--ac);color:var(--ac)}
+.mini-btn.auto-on{border-color:var(--ok);color:var(--ok);background:rgba(90,209,154,.12)}
+.live-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:var(--mu);border-top:1px solid rgba(43,86,84,.55);padding-top:6px;flex-wrap:wrap}
+.live-prices{display:flex;gap:10px;direction:ltr;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.live-prices span{color:var(--ac-hi);font-weight:700;transition:color .25s,transform .2s;display:inline-block}
+
+.mkt-session{display:flex;flex-direction:column;gap:6px;font-size:.73rem;color:var(--mu);background:rgba(14,38,39,.55);border-radius:10px;padding:8px 10px;border:1px solid rgba(43,86,84,.72)}
+.mkt-row-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.mkt-clock{font-variant-numeric:tabular-nums;color:var(--ac-hi);font-weight:600;direction:ltr}
+.mkt-times{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mkt-tbox{background:rgba(20,51,52,.72);border:1px solid rgba(43,86,84,.65);border-radius:7px;padding:5px 7px;line-height:1.45}
+.mkt-tbox small{display:block;font-size:.67rem;color:var(--mu)}
+.mkt-tbox b{display:block;font-size:.72rem;color:var(--iv);font-weight:700}
+.mkt-tbox span{display:block;font-size:.67rem;color:var(--ac);direction:ltr;font-variant-numeric:tabular-nums}
+.sess-badge{display:inline-flex;align-items:center;gap:5px;font-weight:700;padding:3px 9px;border-radius:999px;font-size:.72rem;white-space:nowrap}
+.sess-badge.open{background:var(--up-bg);color:var(--up);border:1px solid var(--up-bd)}
+.sess-badge.closed{background:rgba(157,180,172,.14);color:var(--mu);border:1px solid rgba(157,180,172,.3)}
+
+.perf-card{background:var(--t);border:1px solid var(--r);border-radius:14px;padding:11px 12px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px}
+.perf-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.perf-title{font-size:.82rem;font-weight:700;color:var(--iv);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.trend-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:.76rem;font-weight:700;direction:ltr;font-variant-numeric:tabular-nums;border:1px solid var(--r);background:rgba(14,38,39,.55);color:var(--mu)}
+.trend-chip.up{color:var(--up);background:var(--up-bg);border-color:var(--up-bd)}
+.trend-chip.down{color:var(--dn);background:var(--dn-bg);border-color:var(--dn-bd)}
+
+.perf-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.perf-box{background:rgba(14,38,39,.58);border:1px solid rgba(43,86,84,.75);border-radius:10px;padding:8px;text-align:center;font-variant-numeric:tabular-nums}
+.perf-box small{display:block;font-size:.7rem;color:var(--mu);margin-bottom:2px}
+.perf-box b{display:block;font-size:.85rem;font-weight:700;color:var(--iv);direction:ltr}
+.perf-box.up b{color:var(--up)}
+.perf-box.down b{color:var(--dn)}
+.perf-box.loss-box.has-loss{background:var(--dn-bg);border-color:var(--dn-bd)}
+.perf-box.loss-box.has-loss b{color:var(--dn)}
+.perf-box.loss-box.no-loss b{color:var(--up)}
+
+.gram-cmp-card{background:rgba(14,38,39,.66);border:1px solid rgba(43,86,84,.85);border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.gram-cmp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.gram-cmp-title{font-size:.77rem;font-weight:700;color:var(--ac-hi);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.gram-grade-sel{background-color:var(--t);color:var(--iv);border:1px solid var(--r);border-radius:7px;padding:3px 8px;font:600 .78rem/1.3 inherit;outline:0;cursor:pointer;min-height:30px}
+.gram-grade-sel option{background:var(--t)}
+.prev-edit-wrap{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;color:var(--mu);direction:ltr}
+.prev-edit-wrap input{width:84px;background:var(--t);border:1px solid var(--r);border-radius:6px;color:var(--iv);padding:3px 6px;font:600 .82rem/1.2 inherit;text-align:end;outline:0;font-variant-numeric:tabular-nums;min-height:30px}
+.prev-edit-wrap input:focus{border-color:var(--ac)}
+.gram-cmp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.gcmp-col{background:rgba(20,51,52,.72);border:1px solid rgba(43,86,84,.7);border-radius:8px;padding:6px 7px;text-align:center;font-variant-numeric:tabular-nums}
+.gcmp-col small{display:block;font-size:.68rem;color:var(--mu);margin-bottom:1px}
+.gcmp-col b{display:block;font-size:.82rem;font-weight:700;color:var(--iv);direction:ltr}
+.gcmp-col span{display:block;font-size:.7rem;color:var(--mu);direction:ltr;margin-top:1px}
+.gcmp-col.up{background:var(--up-bg);border-color:var(--up-bd)}
+.gcmp-col.up b,.gcmp-col.up span{color:var(--up)}
+.gcmp-col.down{background:var(--dn-bg);border-color:var(--dn-bd)}
+.gcmp-col.down b,.gcmp-col.down span{color:var(--dn)}
+
+.range-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;font-size:.72rem;color:var(--mu);font-variant-numeric:tabular-nums;direction:ltr}
+.range-track{position:relative;height:6px;background:rgba(14,38,39,.85);border-radius:999px;overflow:visible;border:1px solid rgba(43,86,84,.65)}
+.range-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--dn),var(--ac),var(--up));transition:width .25s ease}
+.range-dot{position:absolute;top:50%;width:10px;height:10px;border-radius:50%;background:var(--ac-hi);border:2px solid var(--g);transform:translate(-50%,-50%);box-shadow:0 0 6px rgba(0,0,0,.6);transition:left .25s ease}
+
+.chart-wrap{background:rgba(14,38,39,.72);border:1px solid rgba(43,86,84,.85);border-radius:12px;padding:8px 9px 7px;display:flex;flex-direction:column;gap:6px}
+.chart-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.chart-legend{display:flex;align-items:center;gap:7px;font-size:.72rem;color:var(--mu);font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.chart-ctrls{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tf-group{display:inline-flex;gap:3px;background:rgba(20,51,52,.7);padding:2px;border-radius:8px;border:1px solid rgba(43,86,84,.65)}
+.tf-btn{border:0;background:transparent;color:var(--mu);border-radius:6px;padding:3px 7px;font:700 .71rem/1.25 inherit;cursor:pointer;transition:all .15s;min-height:26px}
+.tf-btn.active{border:1px solid rgba(228,184,77,.45);color:var(--ac-hi);background:var(--ac-tint)}
+.chart-inspect{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(20,51,52,.78);border:1px solid rgba(43,86,84,.65);border-radius:8px;padding:5px 8px;font-size:.71rem;color:var(--mu);font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.chart-inspect b{color:var(--iv);direction:ltr;font-weight:700}
+.chart-inspect .ins-time{color:var(--ac-hi);direction:ltr;font-weight:600}
+.chart-canvas-box{position:relative;touch-action:pan-y;cursor:crosshair;-webkit-user-select:none;user-select:none}
+svg.price-chart{width:100%;height:142px;display:block;overflow:visible}
+.chart-axis-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.68rem;color:var(--mu);font-variant-numeric:tabular-nums;direction:ltr;border-top:1px dashed rgba(43,86,84,.55);padding-top:4px}
+
+.flash-up{color:#5ad19a !important;transform:scale(1.03)}
+.flash-dn{color:#f27c7c !important;transform:scale(0.98)}
+
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--t);padding:5px;border-radius:14px;border:1px solid var(--r);margin-bottom:14px}
+.tab{border:0;background:transparent;color:var(--mu);font:700 1rem/1.3 inherit;padding:10px 8px;border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:all .18s;min-height:44px}
+.tab .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.tab[data-m="gold"] .dot{background:#e4b84d}
+.tab[data-m="silver"] .dot{background:#cfd8dc}
+.tab.active[data-m="gold"]{background:linear-gradient(180deg,#f7dc8a,#d9a734);color:#1d1606;box-shadow:0 4px 12px rgba(228,184,77,.3)}
+.tab.active[data-m="silver"]{background:linear-gradient(180deg,#f2f6f8,#bcc8cf);color:#151d21;box-shadow:0 4px 12px rgba(207,216,220,.25)}
+
+label{display:block;font-size:.9rem;color:var(--mu);margin:0 2px 6px}
+.lbl-row{display:flex;justify-content:space-between;align-items:center;margin:0 2px 6px}
+.lbl-row label{margin:0}
+.lbl-tag{font-size:.74rem;color:var(--ac);background:var(--ac-tint);padding:2px 8px;border-radius:999px}
+
+.in{display:flex;direction:ltr;align-items:stretch;border-radius:12px;background:var(--t);border:1px solid var(--r);overflow:hidden}
+.in:focus-within{outline:2px solid var(--ac);outline-offset:2px}
+.in b{display:grid;place-items:center;min-width:52px;padding:0 10px;color:var(--ac);font-weight:600;border-inline-end:1px solid var(--r)}
+.in input,.in select{flex:1;min-width:0;background-color:transparent;border:0;outline:0;color:var(--iv);font:inherit;font-size:1.15rem;padding:11px 12px;text-align:end;direction:ltr;min-height:46px}
+.in select option{background:var(--t)}
+
+.ingot{margin-bottom:14px}
+.ingot .in{border:0;border-radius:10px 10px 20px 20px;background:var(--ingot-bg);box-shadow:inset 0 2px 0 rgba(255,255,255,.65),inset 0 -4px 0 rgba(40,40,40,.35),0 14px 26px -14px #000}
+.ingot b{color:var(--ink);border-color:rgba(40,40,40,.3)}
+.ingot input{color:var(--ink);font-size:2rem;font-weight:700;padding:13px;font-variant-numeric:tabular-nums}
+.ingot input::placeholder{color:rgba(29,22,6,.4)}
+
+.fx{margin-bottom:14px}
+.fx-mode-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:7px}
+.fx-mode-row select{background-color:var(--t);color:var(--iv);border:1px solid var(--r);border-radius:10px;padding:7px 10px;font:600 .9rem/1.3 inherit;outline:0;cursor:pointer;min-height:40px}
+.fx-mode-row select option{background:var(--t)}
+.fx-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:5px;font-size:.74rem;color:var(--mu)}
+.fx-sub span:last-child{color:var(--ac-hi);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.ratio-box{background:var(--t);border:1px solid var(--r);border-radius:12px;padding:10px 12px;margin-bottom:22px}
+.ratio-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.84rem;color:var(--mu);font-variant-numeric:tabular-nums}
+.ratio-bar b{color:var(--ac-hi);font-weight:700;direction:ltr;font-size:.92rem}
+.ratio-note{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(43,86,84,.75);font-size:.78rem;line-height:1.55;color:var(--mu)}
+
+.hint{color:var(--mu);font-size:.84rem;margin-bottom:8px}
+table{width:100%;border-collapse:collapse;text-align:center;font-variant-numeric:tabular-nums}
+th{font-weight:500;font-size:.82rem;color:var(--mu);padding:6px 2px;border-bottom:1px solid var(--ac)}
+td{padding:8px 2px;border-bottom:1px solid var(--r);transition:color .2s}
+td i{display:inline-block;min-width:2.8em;padding:1px 7px;border:1px solid var(--ac);border-radius:7px 7px 14px 14px;font-style:normal;font-weight:700;color:var(--ac)}
+tr.h td{font-weight:700}
+tr.h td i{background:var(--ac);color:var(--ink)}
+.noiqd .iqd{display:none}
+.gram-delta{display:block;font-size:.69rem;font-weight:600;direction:ltr;line-height:1.2;margin-top:1px}
+.gram-delta.up{color:var(--up)}
+.gram-delta.down{color:var(--dn)}
+.gram-delta.flat{color:var(--mu)}
+
+.piece{margin-top:28px;padding:16px;border:1px dashed var(--ac);border-radius:16px 16px 4px 4px}
+.piece .row{display:grid;grid-template-columns:1fr 1.25fr;gap:10px;margin-top:12px}
+.piece .row .in select{direction:rtl;text-align:right;font-size:1rem}
+.wt-in{display:flex;direction:ltr;align-items:stretch;border-radius:12px;background:var(--t);border:1px solid var(--r);overflow:hidden}
+.wt-in:focus-within{outline:2px solid var(--ac);outline-offset:2px}
+.wt-in select{background-color:rgba(43,86,84,.48);border:0;border-inline-end:1px solid var(--r);color:var(--ac);font:inherit;font-size:.98rem;font-weight:600;padding:0 8px;outline:0;cursor:pointer;direction:rtl;min-height:46px}
+.wt-in select option{background:var(--t);color:var(--iv)}
+.wt-in input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--iv);font:inherit;font-size:1.15rem;padding:11px 10px;text-align:end;direction:ltr;min-height:46px}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{background:var(--t);color:var(--mu);border:1px solid var(--r);border-radius:999px;padding:6px 12px;font-size:.82rem;font-variant-numeric:tabular-nums;cursor:pointer;transition:all .15s;min-height:32px}
+.chip:hover,.chip:active{border-color:var(--ac);color:var(--ac)}
+
+.extra-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--r)}
+.mk-row{display:grid;grid-template-columns:1fr 1.25fr;gap:8px}
+.mk-row .in select{font-size:.96rem;padding:11px 6px;text-align:center;direction:rtl}
+.mk-in{display:flex;direction:ltr;align-items:stretch;border-radius:12px;background:var(--t);border:1px solid var(--r);overflow:hidden}
+.mk-in:focus-within{outline:2px solid var(--ac);outline-offset:2px}
+.mk-in select{background-color:rgba(43,86,84,.45);border:0;border-inline-end:1px solid var(--r);color:var(--ac);font:inherit;font-size:.98rem;font-weight:600;padding:0 8px;outline:0;cursor:pointer;min-height:46px}
+.mk-in select option{background:var(--t);color:var(--iv)}
+.mk-in input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--iv);font:inherit;font-size:1.15rem;padding:11px 10px;text-align:end;direction:ltr;min-height:46px}
+
+.stages{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.stage{background:var(--t);border:1px solid var(--r);border-radius:12px;padding:10px 12px;text-align:center;font-variant-numeric:tabular-nums}
+.stage small{display:block;color:var(--mu);font-size:.78rem;margin-bottom:2px}
+.stage b{display:block;font-size:1.05rem;color:var(--iv);direction:ltr}
+.stage span{display:block;font-size:.78rem;color:var(--mu);margin-top:2px;min-height:1.15em}
+
+.sum{margin-top:12px;padding:16px 14px;border-radius:14px;background:linear-gradient(180deg,var(--ac-tint),rgba(20,51,52,.94));border:1.5px solid var(--ac);box-shadow:0 10px 26px -14px var(--ac-glow);text-align:center}
+.sum .lbl{display:block;font-size:.82rem;font-weight:600;color:var(--ac);margin-bottom:4px}
+.sum strong{display:block;font-size:2.4rem;line-height:1.15;color:var(--ac-hi);text-shadow:0 2px 14px var(--ac-glow);font-variant-numeric:tabular-nums}
+.sum .iqd-tot{display:block;color:var(--iv);font-size:1.08rem;font-weight:600;margin-top:6px;min-height:1.4em;font-variant-numeric:tabular-nums}
+.sum .bd-list{margin-top:10px;padding-top:10px;border-top:1px solid rgba(43,86,84,.7);font-size:.82rem;color:var(--mu);display:grid;gap:4px;text-align:start}
+.sum .bd-row{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.sum .bd-row b{color:var(--iv);font-weight:600;direction:ltr}
+
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.act-btn{background:var(--t);color:var(--iv);border:1px solid var(--r);border-radius:11px;padding:11px 12px;font:600 .9rem/1.3 inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;min-height:44px}
+.act-btn:hover,.act-btn:active{border-color:var(--ac);color:var(--ac)}
+.act-btn.primary{background:var(--ac-tint);border-color:var(--ac);color:var(--ac-hi)}
+.act-btn.done{border-color:var(--ok);color:var(--ok)}
+.note{margin-top:22px;color:var(--mu);font-size:.8rem;line-height:1.6}
+@media(max-width:460px){
+  .piece .row,.extra-grid,.stages,.perf-grid,.gram-cmp-grid,.mkt-times{grid-template-columns:1fr}
+  .sum strong{font-size:2.05rem}
+}
+
+/* ===== الطبقة الفاخرة ===== */
+body{background:radial-gradient(120% 60% at 50% -10%,rgba(228,184,77,.16),transparent 62%),radial-gradient(90% 50% at 100% 100%,rgba(43,86,84,.6),transparent 66%),var(--g);background-attachment:fixed}
+h1{background:linear-gradient(180deg,var(--ac-hi),var(--ac) 55%,#a67814);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.ingot{box-shadow:0 12px 32px -14px var(--ac-glow),inset 0 1px 0 rgba(255,255,255,.38)}
+.sum{background:linear-gradient(160deg,rgba(228,184,77,.15),rgba(20,51,52,.92) 58%);border:1px solid rgba(228,184,77,.4);box-shadow:0 16px 36px -18px var(--ac-glow),inset 0 1px 0 rgba(255,255,255,.08)}
+.sum strong{background:linear-gradient(180deg,#fff2c2,var(--ac-hi) 45%,var(--ac));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;font-variant-numeric:tabular-nums}
+.live-bar,.perf-card,.fx,.stage{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.act-btn.primary{background:linear-gradient(180deg,var(--ac-hi),var(--ac) 55%,#b98a1f);color:var(--ink);box-shadow:0 10px 22px -12px var(--ac-glow)}
+:focus-visible{outline:2px solid var(--ac-hi);outline-offset:2px}
+@media (min-width:700px){main{max-width:600px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+  <div>
+    <h1>حاسبة الذهب والفضة</h1>
+    <p class="lead">تحديث مباشر سلس (1ث / 5ث) مع مصادر احتياطية فورية، مقارنة سعر الغرام بالإغلاق السابق، ومواقيت البورصة بتوقيت بغداد وUTC.</p>
+  </div>
+  <button type="button" class="reset" id="reset" title="مسح حقول القطعة للمعدن الحالي">تفريغ</button>
+</div>
+
+<div class="live-bar" aria-live="polite">
+  <div class="live-top">
+    <div class="status-pill loading" id="netPill">
+      <span class="pulse"></span>
+      <span id="netTxt">جارٍ جلب أسعار البورصة...</span>
+    </div>
+    <div class="live-ctrls">
+      <div class="seg-rate" role="group" aria-label="سرعة التحديث التلقائي">
+        <button type="button" class="rate-btn" data-sec="1" id="rate1Btn" title="تحديث كل 1 ثانية">1ث</button>
+        <button type="button" class="rate-btn active" data-sec="5" id="rate5Btn" title="تحديث كل 5 ثوانٍ">5ث</button>
+      </div>
+      <button type="button" class="mini-btn auto-on" id="autoBtn" title="تفعيل أو إيقاف التحديث التلقائي">تلقائي: مفعّل</button>
+      <button type="button" class="mini-btn" id="syncBtn" title="تحديث فوري الآن">تحديث ↻</button>
+    </div>
+  </div>
+  <div class="live-meta">
+    <span id="lastSync">آخر تحديث: —</span>
+    <div class="live-prices">
+      <span id="miniGold">XAU: —</span>
+      <span id="miniSilver">XAG: —</span>
+    </div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist" aria-label="اختر المعدن">
+  <button type="button" class="tab active" data-m="gold" role="tab" aria-selected="true"><span class="dot"></span>الذهب (Gold)</button>
+  <button type="button" class="tab" data-m="silver" role="tab" aria-selected="false"><span class="dot"></span>الفضة (Silver)</button>
+</div>
+
+<section class="perf-card" id="perfCard" aria-label="أداء اليوم والشارت السعري">
+  <div class="perf-head">
+    <div class="perf-title">
+      <span id="perfMetalTitle">أداء الذهب اليومي</span>
+      <span class="trend-chip" id="dayChangeBadge">0.00% ($0.00)</span>
+    </div>
+    <span class="sess-badge open" id="sessionBadge">مفتوح</span>
+  </div>
+
+  <div class="mkt-session" id="sessionBar">
+    <div class="mkt-row-top">
+      <span id="sessionInfo">سوق المعادن العالمي (24/5): جاري الفحص...</span>
+      <span class="mkt-clock" id="iraqClock">--:--:-- +03</span>
+    </div>
+    <div class="mkt-times">
+      <div class="mkt-tbox">
+        <small>فتح البورصة الأسبوعي</small>
+        <b id="mktOpenIraq">الإثنين 01:00 ص (بغداد)</b>
+        <span id="mktOpenUtc">Sun 22:00 UTC</span>
+      </div>
+      <div class="mkt-tbox">
+        <small>إغلاق البورصة الأسبوعي</small>
+        <b id="mktCloseIraq">السبت 01:00 ص (بغداد)</b>
+        <span id="mktCloseUtc">Fri 22:00 UTC</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="perf-grid">
+    <div class="perf-box" id="openBox">
+      <small>افتتاح اليوم (UTC / بغداد)</small>
+      <b id="openPrice">—</b>
+    </div>
+    <div class="perf-box" id="chgBox">
+      <small>التغير عن الافتتاح ($ / %)</small>
+      <b id="chgPrice">—</b>
+    </div>
+    <div class="perf-box loss-box no-loss" id="lossBox">
+      <small>قيمة الانخفاض اليومي</small>
+      <b id="lossVal">$0.00</b>
+    </div>
+  </div>
+
+  <div class="gram-cmp-card" id="gramCmpCard" aria-label="مقارنة سعر الغرام اليوم بالإغلاق السابق">
+    <div class="gram-cmp-head">
+      <div class="gram-cmp-title">
+        <span>مقارنة الغرام: اليوم مقابل الإغلاق السابق</span>
+        <select id="cmpGrade" class="gram-grade-sel" aria-label="اختيار العيار للمقارنة"></select>
+      </div>
+      <div class="prev-edit-wrap" title="سعر أونصة الإغلاق السابق بالدولار (يُحفظ تلقائياً عند تبدّل اليوم ويمكن تعديله يدوياً)">
+        <span>أونصة الإغلاق: $</span>
+        <input id="prevCloseOz" inputmode="decimal" autocomplete="off" placeholder="تلقائي">
+      </div>
+    </div>
+    <div class="gram-cmp-grid">
+      <div class="gcmp-col">
+        <small>سعر الغرام عند الإغلاق السابق</small>
+        <b id="gramPrevUsd">—</b>
+        <span id="gramPrevIqd"></span>
+      </div>
+      <div class="gcmp-col">
+        <small>سعر الغرام اليوم (الحالي)</small>
+        <b id="gramNowUsd">—</b>
+        <span id="gramNowIqd"></span>
+      </div>
+      <div class="gcmp-col" id="gramDiffCol">
+        <small>فارق الغرام عن الإغلاق</small>
+        <b id="gramDiffUsd">—</b>
+        <span id="gramDiffIqd"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="range-row" id="rangeRow">
+    <span id="lowLbl">أدنى: —</span>
+    <div class="range-track">
+      <div class="range-fill" id="rangeFill" style="width:50%"></div>
+      <div class="range-dot" id="rangeDot" style="left:50%"></div>
+    </div>
+    <span id="highLbl">أعلى: —</span>
+  </div>
+
+  <div class="chart-wrap">
+    <div class="chart-top">
+      <div class="chart-legend">
+        <span id="chartStatus">شارت الأسعار اللحظي</span>
+        <span id="chartDelta" dir="ltr"></span>
+      </div>
+      <div class="chart-ctrls">
+        <div class="tf-group" role="group" aria-label="المرجع السعري">
+          <button type="button" class="tf-btn active" data-base="open" id="baseOpen">الافتتاح</button>
+          <button type="button" class="tf-btn" data-base="prev" id="basePrev">الإغلاق السابق</button>
+        </div>
+        <div class="tf-group" role="group" aria-label="نطاق الرسم البياني">
+          <button type="button" class="tf-btn active" data-tf="live" id="tfLive">مباشر</button>
+          <button type="button" class="tf-btn" data-tf="1h" id="tf1h">1س</button>
+          <button type="button" class="tf-btn" data-tf="day" id="tfDay">اليوم</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="chart-inspect" id="chartInspect">
+      <span>المؤشر: <b id="insPrice">—</b> <span id="insDelta"></span></span>
+      <span class="ins-time" id="insTime">مرّر أو المس الشارت للقراءة</span>
+    </div>
+
+    <div class="chart-canvas-box" id="chartBox">
+      <svg class="price-chart" id="priceChart" viewBox="0 0 480 142" preserveAspectRatio="none" role="img" aria-label="الرسم البياني السعري">
+        <defs>
+          <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" id="gradStop1" stop-color="#5ad19a" stop-opacity="0.34"/>
+            <stop offset="100%" id="gradStop2" stop-color="#5ad19a" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <line x1="0" y1="22" x2="480" y2="22" stroke="rgba(157,180,172,.14)" stroke-dasharray="4 4"/>
+        <line x1="0" y1="71" x2="480" y2="71" stroke="rgba(157,180,172,.18)" stroke-dasharray="4 4"/>
+        <line x1="0" y1="120" x2="480" y2="120" stroke="rgba(157,180,172,.14)" stroke-dasharray="4 4"/>
+        <line id="openRefLine" x1="0" y1="71" x2="480" y2="71" stroke="rgba(228,184,77,.55)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <polygon id="chartArea" points="" fill="url(#chartGrad)"/>
+        <polyline id="chartLine" points="" fill="none" stroke="#5ad19a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <line id="crossHairX" x1="472" y1="8" x2="472" y2="132" stroke="rgba(245,238,219,.45)" stroke-width="1" stroke-dasharray="2 2" opacity="0"/>
+        <circle id="chartHoverDot" cx="472" cy="71" r="4.5" fill="#ffd86b" stroke="#0e2627" stroke-width="1.5" opacity="0"/>
+        <circle id="chartEndDot" cx="472" cy="71" r="4" fill="#5ad19a"/>
+      </svg>
+    </div>
+
+    <div class="chart-axis-foot">
+      <span id="chartStartTime">البداية: —</span>
+      <span id="chartRefLabel">المرجع: —</span>
+      <span id="chartEndTime">الآن: —</span>
+    </div>
+  </div>
+</section>
+
+<div class="ingot">
+<div class="lbl-row">
+  <label for="oz" id="ozLbl">سعر أونصة الذهب بالدولار</label>
+  <span class="lbl-tag" id="ozModeTag">بورصة / قابل للتعديل</span>
+</div>
+<div class="in"><b>$</b><input id="oz" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+</div>
+
+<div class="fx">
+<div class="lbl-row">
+  <label for="fx">سعر صرف الدولار بالدينار العراقي (مشترك)</label>
+  <span class="lbl-tag" id="fxTag">سوق / تلقائي</span>
+</div>
+<div class="fx-mode-row">
+  <select id="fxSource" aria-label="مصدر سعر الصرف">
+    <option value="market">سعر السوق / البورصة (تقديري سوقي)</option>
+    <option value="fx_api">مؤشر الفوركس العالمي (USD/IQD)</option>
+    <option value="official">السعر الرسمي المرجعي (CBI)</option>
+    <option value="manual">إدخال يدوي مخصص</option>
+  </select>
+  <button type="button" class="mini-btn auto-on" id="fxAutoBtn" title="تبديل التحديث التلقائي لسعر الصرف">صرف تلقائي</button>
+</div>
+<div class="in"><b>د.ع</b><input id="fx" inputmode="decimal" autocomplete="off" placeholder="1671"></div>
+<div class="fx-sub">
+  <span id="fxSourceNote">مرجع السوق الموازي وبورصة الكفاح (قابل للتعديل اليدوي)</span>
+  <span id="fxRefVal" dir="ltr">100$ = —</span>
+</div>
+</div>
+
+<div class="ratio-box" id="ratioBar" style="display:none">
+  <div class="ratio-bar">
+    <span>نسبة الذهب إلى الفضة (Gold/Silver Ratio)</span>
+    <b id="ratioVal">—</b>
+  </div>
+  <p class="ratio-note" id="ratioDesc"></p>
+</div>
+
+<h2 id="tblTitle">سعر الغرام لكل عيار</h2>
+<p class="hint" id="tblHint">العيارات الأكثر تداولاً مظلّلة مع الفارق مقابل الإغلاق السابق.</p>
+<table>
+<thead><tr><th id="colGrade">العيار</th><th>النقاء</th><th>دولار للغرام</th><th class="iqd">دينار للغرام</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+
+<section class="piece">
+<h2 id="pieceTitle">قيمة قطعة ذهب</h2>
+<div class="row">
+  <div>
+    <label for="kt" id="gradeLbl">العيار</label>
+    <div class="in"><select id="kt"></select></div>
+  </div>
+  <div>
+    <label for="wt">الوزن والوحدة</label>
+    <div class="wt-in">
+      <select id="wu" aria-label="وحدة الوزن">
+        <option value="g">غرام (g)</option>
+        <option value="oz">أونصة تروية (oz)</option>
+        <option value="kg">كيلوغرام (kg)</option>
+        <option value="mithqal">مثقال عراقي (5 غ)</option>
+        <option value="tola">تولة (11.664 غ)</option>
+      </select>
+      <input id="wt" inputmode="decimal" autocomplete="off" placeholder="0">
+    </div>
+  </div>
+</div>
+
+<div class="chips" id="chips" aria-label="أوزان سريعة"></div>
+
+<div class="extra-grid">
+  <div>
+    <label for="mk">أجور المصنعية / الصياغة</label>
+    <div class="mk-row">
+      <div class="in">
+        <select id="mkt" aria-label="نوع المصنعية">
+          <option value="g">لكل غرام</option>
+          <option value="all">شامل</option>
+        </select>
+      </div>
+      <div class="mk-in">
+        <select id="mkc" aria-label="عملة المصنعية">
+          <option value="usd">$</option>
+          <option value="iqd">د.ع</option>
+        </select>
+        <input id="mk" inputmode="decimal" autocomplete="off" placeholder="0">
+      </div>
+    </div>
+  </div>
+  <div>
+    <label for="tax">الضريبة (%)</label>
+    <div class="in"><b>%</b><input id="tax" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+  </div>
+</div>
+
+<div class="stages">
+<div class="stage">
+<small>السعر قبل المصنعية (خام)</small>
+<b id="preUsd">—</b>
+<span id="preIqd"></span>
+</div>
+<div class="stage">
+<small>السعر بعد المصنعية (قبل الضريبة)</small>
+<b id="postUsd">—</b>
+<span id="postIqd"></span>
+</div>
+</div>
+
+<div class="sum">
+<span class="lbl" id="totLbl">السعر الإجمالي</span>
+<strong dir="ltr">$<span id="tot">—</span></strong>
+<span class="iqd-tot" id="toti"></span>
+<div class="bd-list" id="bdList" style="display:none"></div>
+</div>
+
+<div class="actions">
+  <button type="button" class="act-btn primary" id="copyBtn">نسخ الفاتورة</button>
+  <button type="button" class="act-btn" id="shareBtn">مشاركة النتيجة</button>
+</div>
+</section>
+
+<p class="note">نظام العمل المزدوج (Online + Offline): يدعم التحديث السلس كل ثانية أو كل 5 ثوانٍ مع مصادر احتياطية فورية، مقارنة دقيقة لسعر الغرام اليوم بالإغلاق السابق، تتبع جلسات البورصة بتوقيت بغداد وUTC، وتوافق كامل مع Android وiOS.</p>
+</main>
+<script>
+(function(){
+  'use strict';
+  const OZ = 31.1034768;
+  const $ = i => document.getElementById(i);
+  const Q = s => document.querySelectorAll(s);
+
+  const normalizeDigits = v => {
+    let s = String(v)
+      .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632))
+      .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
+      .replace(/\s/g, '')
+      .replace(/٬/g, ',').replace(/٫/g, '.').replace(/،/g, ',');
+    const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+    if (lc > -1 && ld > -1) {
+      s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    } else if (lc > -1) {
+      s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+    } else if (/^\d{1,3}(\.\d{3}){2,}$/.test(s)) {
+      s = s.replace(/\./g, '');
+    }
+    return s;
+  };
+
+  const parsePos = v => {
+    if (v == null) return NaN;
+    const s = normalizeDigits(v);
+    if (!s || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
+    const n = parseFloat(s);
+    return (!isNaN(n) && isFinite(n) && n > 0) ? n : NaN;
+  };
+
+  const parseNonNeg = v => {
+    if (v == null) return NaN;
+    const s = normalizeDigits(v);
+    if (!s || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
+    const n = parseFloat(s);
+    return (!isNaN(n) && isFinite(n) && n >= 0) ? n : NaN;
+  };
+
+  const roundTo = (n, d = 2) => {
+    if (isNaN(n) || !isFinite(n)) return NaN;
+    const f = Math.pow(10, d);
+    return Math.round((n + Number.EPSILON) * f) / f;
+  };
+
+  const fmt = (n, d = 2) => {
+    if (isNaN(n) || !isFinite(n)) return '—';
+    const val = roundTo(n, d);
+    return val.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  };
+
+  const UNITS = {
+    g: { factor: 1, label: 'غ', name: 'غرام' },
+    oz: { factor: OZ, label: 'أونصة', name: 'أونصة تروية' },
+    kg: { factor: 1000, label: 'كغم', name: 'كيلوغرام' },
+    mithqal: { factor: 5, label: 'مثقال', name: 'مثقال عراقي' },
+    tola: { factor: 11.6638038, label: 'تولة', name: 'تولة' }
+  };
+
+  const METALS = {
+    gold: {
+      name: 'الذهب',
+      ozLabel: 'سعر أونصة الذهب بالدولار',
+      tblTitle: 'سعر الغرام لكل عيار',
+      tblHint: 'العيارات الأكثر تداولاً مظلّلة مع الفارق مقابل الإغلاق السابق.',
+      colGrade: 'العيار',
+      pieceTitle: 'قيمة قطعة ذهب',
+      gradeLbl: 'العيار',
+      pureLabel: 'الذهب الخالص (عيار 24):',
+      defaultGrade: '21',
+      grades: [...Array(24)].map((_, i) => {
+        const k = 24 - i;
+        return {
+          val: String(k),
+          label: String(k),
+          shortOpt: 'عيار ' + k,
+          opt: 'عيار ' + k + ' (' + fmt(k / 24 * 100, 1) + '%)',
+          purity: k / 24,
+          hot: [24, 22, 21, 18, 14].includes(k)
+        };
+      }),
+      chips: [
+        { w: '1', u: 'g', t: '1 غ' },
+        { w: '1', u: 'mithqal', t: '1 مثقال (5 غ)' },
+        { w: '10', u: 'g', t: '10 غ' },
+        { w: '0.5', u: 'oz', t: 'نصف أونصة' },
+        { w: '1', u: 'oz', t: '1 أونصة' }
+      ]
+    },
+    silver: {
+      name: 'الفضة',
+      ozLabel: 'سعر أونصة الفضة بالدولار',
+      tblTitle: 'سعر الغرام حسب النقاوة',
+      tblHint: 'أشهر عيارات الفضة الاستثمارية والمشغولات مع الفارق مقابل الإغلاق السابق.',
+      colGrade: 'النقاوة',
+      pieceTitle: 'قيمة قطعة / سبيكة فضة',
+      gradeLbl: 'درجة النقاوة',
+      pureLabel: 'الفضة الخالصة (999):',
+      defaultGrade: '925',
+      grades: [
+        { val: '999.9', label: '999.9', shortOpt: 'نقاوة 999.9', opt: '999.9 — سبائك فائقة النقاء', purity: 0.9999, hot: false },
+        { val: '999', label: '999', shortOpt: 'نقاوة 999', opt: '999 — فضة خالصة (Fine)', purity: 0.999, hot: true },
+        { val: '958', label: '958', shortOpt: 'نقاوة 958', opt: '958 — بريطانيا (Britannia)', purity: 0.958, hot: false },
+        { val: '925', label: '925', shortOpt: 'نقاوة 925', opt: '925 — إسترليني (Sterling)', purity: 0.925, hot: true },
+        { val: '900', label: '900', shortOpt: 'نقاوة 900', opt: '900 — مسكوكات / عملات', purity: 0.900, hot: true },
+        { val: '835', label: '835', shortOpt: 'نقاوة 835', opt: '835 — مشغولات أوروبية', purity: 0.835, hot: false },
+        { val: '800', label: '800', shortOpt: 'نقاوة 800', opt: '800 — فضة تركية / مشغولات', purity: 0.800, hot: true }
+      ],
+      chips: [
+        { w: '10', u: 'g', t: '10 غ' },
+        { w: '1', u: 'oz', t: '1 أونصة' },
+        { w: '100', u: 'g', t: '100 غ' },
+        { w: '500', u: 'g', t: '500 غ' },
+        { w: '1', u: 'kg', t: '1 كغم' }
+      ]
+    }
+  };
+
+  const FX_PRESETS = {
+    market: { rate: '1671', note: 'مرجع السوق الموازي وبورصة الكفاح (قابل للتعديل اليدوي)' },
+    official: { rate: '1510', note: 'السعر المرجعي الرسمي للبنك المركزي (قابل للتعديل اليدوي)' }
+  };
+
+  const defaultState = {
+    active: 'gold',
+    autoSync: true,
+    pollSec: 5,
+    chartTf: 'live',
+    chartBase: 'open',
+    fxAuto: true,
+    fxSource: 'market',
+    lastSyncTime: '',
+    fx: '1671',
+    fxApiRate: '',
+    gold: { oz: '', prevCloseOz: '', prevCloseAuto: true, cmpKt: '21', wt: '', wu: 'g', kt: '21', mk: '', mkt: 'g', mkc: 'usd', tax: '', dayKey: '', open: null, high: null, low: null, lastSeenOz: null, series: [] },
+    silver: { oz: '', prevCloseOz: '', prevCloseAuto: true, cmpKt: '925', wt: '', wu: 'g', kt: '925', mk: '', mkt: 'g', mkc: 'usd', tax: '', dayKey: '', open: null, high: null, low: null, lastSeenOz: null, series: [] }
+  };
+
+  let state = JSON.parse(JSON.stringify(defaultState));
+  try {
+    const saved = JSON.parse(localStorage.getItem('gc_v8'))
+      || JSON.parse(localStorage.getItem('gc_v7'))
+      || JSON.parse(localStorage.getItem('gc_v6'))
+      || JSON.parse(localStorage.getItem('gc_v5'));
+    if (saved && saved.gold && saved.silver) {
+      state.active = saved.active === 'silver' ? 'silver' : 'gold';
+      state.autoSync = saved.autoSync !== false;
+      state.pollSec = (saved.pollSec === 1 || saved.pollSec === 5) ? saved.pollSec : 5;
+      state.chartTf = ['live', '1h', 'day'].includes(saved.chartTf) ? saved.chartTf : 'live';
+      state.chartBase = saved.chartBase === 'prev' ? 'prev' : 'open';
+      state.fxAuto = saved.fxAuto !== false;
+      state.fxSource = ['market', 'fx_api', 'official', 'manual'].includes(saved.fxSource) ? saved.fxSource : 'market';
+      state.lastSyncTime = typeof saved.lastSyncTime === 'string' ? saved.lastSyncTime : '';
+      state.fx = (typeof saved.fx === 'string' && saved.fx.trim() !== '') ? saved.fx : '1671';
+      state.fxApiRate = typeof saved.fxApiRate === 'string' ? saved.fxApiRate : '';
+      state.gold = Object.assign({}, defaultState.gold, saved.gold);
+      state.silver = Object.assign({}, defaultState.silver, saved.silver);
+      if (!Array.isArray(state.gold.series)) state.gold.series = [];
+      if (!Array.isArray(state.silver.series)) state.silver.series = [];
+    }
+  } catch (e) {}
+
+  let lastSummary = '';
+  let isFetching = false;
+  let pollTimer = null;
+  let clockTimer = null;
+  let saveTimer = null;
+  let lastGoldVal = NaN;
+  let lastSilverVal = NaN;
+  let lastFxApiFetch = 0;
+  let usdCells = [];
+  let iqdCells = [];
+  let activeChartPoints = [];
+  let activeChartRefPrice = NaN;
+  let hoverIdx = null;
+  let isTouchingChart = false;
+
+  function persistState(immediate = false) {
+    if (immediate) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      try { localStorage.setItem('gc_v8', JSON.stringify(state)); } catch (e) {}
+      return;
+    }
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try { localStorage.setItem('gc_v8', JSON.stringify(state)); } catch (e) {}
+    }, 350);
+  }
+
+  /* توقيت بغداد الدقيق عبر Intl (مع fallback +03:00 بدون اعتماد على التوقيت المحلي للجهاز) */
+  function getBaghdadParts(dateObj = new Date()) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Baghdad',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }).formatToParts(dateObj);
+      const map = {};
+      for (const p of parts) map[p.type] = p.value;
+      const h = map.hour === '24' ? '00' : map.hour;
+      return {
+        year: map.year,
+        month: map.month,
+        day: map.day,
+        hour: h,
+        minute: map.minute,
+        second: map.second,
+        dateKey: `${map.year}-${map.month}-${map.day}`
+      };
+    } catch (e) {
+      const plus3 = new Date(dateObj.getTime() + 3 * 3600 * 1000);
+      const year = String(plus3.getUTCFullYear());
+      const month = String(plus3.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(plus3.getUTCDate()).padStart(2, '0');
+      const hour = String(plus3.getUTCHours()).padStart(2, '0');
+      const minute = String(plus3.getUTCMinutes()).padStart(2, '0');
+      const second = String(plus3.getUTCSeconds()).padStart(2, '0');
+      return { year, month, day, hour, minute, second, dateKey: `${year}-${month}-${day}` };
+    }
+  }
+
+  /* مفتاح جلسة التداول العالمية: يبدأ اليوم التداولي عند الساعة 22:00 UTC (01:00 ص بتوقيت بغداد) */
+  function getTradingSessionKey(dateObj = new Date()) {
+    const shifted = new Date(dateObj.getTime() + 2 * 3600 * 1000);
+    return shifted.getUTCFullYear() + '-' +
+      String(shifted.getUTCMonth() + 1).padStart(2, '0') + '-' +
+      String(shifted.getUTCDate()).padStart(2, '0');
+  }
+
+  function formatIraqTime(dateObj, includeSeconds = false) {
+    try {
+      return new Intl.DateTimeFormat('ar-IQ', {
+        timeZone: 'Asia/Baghdad',
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(includeSeconds ? { second: '2-digit' } : {}),
+        hour12: true
+      }).format(dateObj);
+    } catch (e) {
+      const p = getBaghdadParts(dateObj);
+      const h24 = parseInt(p.hour, 10);
+      const suffix = h24 >= 12 ? 'م' : 'ص';
+      const h12 = String(h24 % 12 || 12).padStart(2, '0');
+      return includeSeconds ? `${h12}:${p.minute}:${p.second} ${suffix}` : `${h12}:${p.minute} ${suffix}`;
+    }
+  }
+
+  function formatNow() {
+    const d = new Date();
+    const p = getBaghdadParts(d);
+    return formatIraqTime(d, true) + ' — ' + `${p.day}/${p.month}/${p.year}`;
+  }
+
+  /* مواقيت البورصة العالمية (24/5): تفتح الأحد 22:00 UTC (الإثنين 01:00 ص بغداد) وتغلق الجمعة 22:00 UTC (السبت 01:00 ص بغداد) */
+  function getMarketSessionInfo() {
+    const now = new Date();
+    const day = now.getUTCDay();
+    const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const rolloverMins = 22 * 60;
+    let isOpen = false;
+    if (day >= 1 && day <= 4) isOpen = true;
+    else if (day === 0 && mins >= rolloverMins) isOpen = true;
+    else if (day === 5 && mins < rolloverMins) isOpen = true;
+
+    let sessionPhase = 'جلسة عالمية نشطة (24/5)';
+    if (!isOpen) {
+      sessionPhase = 'عطلة نهاية الأسبوع للبورصة العالمية';
+    } else if (mins >= rolloverMins || mins < 7 * 60) {
+      sessionPhase = 'جلسة آسيا / أوقيانوسيا (سيدني وطوكيو)';
+    } else if (mins < 13 * 60) {
+      sessionPhase = 'جلسة لندن / أوروبا';
+    } else if (mins < 21 * 60) {
+      sessionPhase = 'جلسة نيويورك / أمريكا (ذروة السيولة)';
+    } else {
+      sessionPhase = 'تصفية الجلسة الأمريكية (ما قبل الإغلاق اليومي)';
+    }
+
+    return {
+      isOpen,
+      badgeText: isOpen ? 'السوق مفتوح' : 'السوق مغلق',
+      desc: sessionPhase,
+      iraqClock: formatIraqTime(now, true) + ' • بغداد (+03)',
+      openIraq: 'الإثنين 01:00 ص (بغداد)',
+      openUtc: 'Sun 22:00 UTC (الافتتاح الأسبوعي)',
+      closeIraq: 'السبت 01:00 ص (بغداد)',
+      closeUtc: 'Fri 22:00 UTC (الإغلاق الأسبوعي)'
+    };
+  }
+
+  function updateClockOnly() {
+    const sess = getMarketSessionInfo();
+    $('sessionInfo').textContent = sess.desc;
+    $('iraqClock').textContent = sess.iraqClock;
+    const sb = $('sessionBadge');
+    if (sb.textContent !== sess.badgeText) {
+      sb.textContent = sess.badgeText;
+      sb.classList.toggle('open', sess.isOpen);
+      sb.classList.toggle('closed', !sess.isOpen);
+    }
+  }
+
+  function getEffectivePrevCloseOz(m) {
+    const ms = state[m];
+    const manualPrev = parsePos(ms.prevCloseOz);
+    if (!isNaN(manualPrev)) return manualPrev;
+    if (ms.open != null && !isNaN(ms.open) && ms.open > 0) return ms.open;
+    return parsePos(ms.oz);
+  }
+
+  /* تسجيل النقاط السعرية مع احترام تصفير الجلسة عند الافتتاح اليومي (01:00 ص بغداد / 22:00 UTC) */
+  function recordPricePoint(m, price, apiPrevClose = NaN, apiOpen = NaN) {
+    if (isNaN(price) || !isFinite(price) || price <= 0) return;
+    const ms = state[m];
+    const sessionKey = getTradingSessionKey();
+
+    if (ms.dayKey !== sessionKey || ms.open == null || isNaN(ms.open)) {
+      if (ms.dayKey && ms.dayKey !== sessionKey) {
+        if (ms.prevCloseAuto !== false && ms.lastSeenOz != null && !isNaN(ms.lastSeenOz) && ms.lastSeenOz > 0) {
+          ms.prevCloseOz = roundTo(ms.lastSeenOz, 2).toFixed(2);
+        }
+        ms.series = [];
+      }
+      ms.dayKey = sessionKey;
+      ms.open = (!isNaN(apiOpen) && apiOpen > 0) ? apiOpen : price;
+      ms.high = Math.max(ms.open, price);
+      ms.low = Math.min(ms.open, price);
+    } else {
+      if (!isNaN(apiOpen) && apiOpen > 0 && ms.series.length <= 2) {
+        ms.open = apiOpen;
+      }
+      if (ms.high == null || price > ms.high) ms.high = price;
+      if (ms.low == null || price < ms.low) ms.low = price;
+    }
+
+    if (ms.prevCloseAuto !== false) {
+      if (!isNaN(apiPrevClose) && apiPrevClose > 0) {
+        ms.prevCloseOz = roundTo(apiPrevClose, 2).toFixed(2);
+      } else if (!ms.prevCloseOz || isNaN(parsePos(ms.prevCloseOz))) {
+        ms.prevCloseOz = roundTo(ms.open, 2).toFixed(2);
+      }
+    }
+
+    ms.lastSeenOz = price;
+
+    const lastPt = ms.series.length ? ms.series[ms.series.length - 1] : null;
+    const nowTs = Date.now();
+    if (!lastPt || Math.abs(lastPt.p - price) >= 0.005 || (nowTs - lastPt.t) >= 3500) {
+      ms.series.push({ p: roundTo(price, 2), t: nowTs });
+      if (ms.series.length > 260) ms.series.shift();
+    }
+  }
+
+  function renderGramComparison() {
+    const m = state.active;
+    const cfg = METALS[m];
+    const ms = state[m];
+    const curOz = parsePos(ms.oz);
+    const prevOz = getEffectivePrevCloseOz(m);
+    const fx = parsePos(state.fx);
+    const hasFx = !isNaN(fx);
+
+    if (document.activeElement !== $('prevCloseOz')) {
+      $('prevCloseOz').value = ms.prevCloseOz || (!isNaN(prevOz) ? roundTo(prevOz, 2).toFixed(2) : '');
+    }
+
+    const gradeObj = cfg.grades.find(x => x.val === ms.cmpKt) || cfg.grades.find(x => x.val === cfg.defaultGrade) || cfg.grades[0];
+    const purity = gradeObj.purity;
+    const dec = m === 'silver' ? 3 : 2;
+
+    const gramNowUsd = !isNaN(curOz) ? (curOz / OZ) * purity : NaN;
+    const gramPrevUsd = !isNaN(prevOz) ? (prevOz / OZ) * purity : NaN;
+    const hasBoth = !isNaN(gramNowUsd) && !isNaN(gramPrevUsd) && gramPrevUsd > 0;
+
+    $('gramPrevUsd').textContent = !isNaN(gramPrevUsd) ? ('$' + fmt(gramPrevUsd, dec)) : '—';
+    $('gramPrevIqd').textContent = (!isNaN(gramPrevUsd) && hasFx) ? (fmt(gramPrevUsd * fx, 0) + ' د.ع') : '';
+
+    $('gramNowUsd').textContent = !isNaN(gramNowUsd) ? ('$' + fmt(gramNowUsd, dec)) : '—';
+    $('gramNowIqd').textContent = (!isNaN(gramNowUsd) && hasFx) ? (fmt(gramNowUsd * fx, 0) + ' د.ع') : '';
+
+    const diffCol = $('gramDiffCol');
+    diffCol.classList.remove('up', 'down');
+
+    if (hasBoth) {
+      const diffUsd = gramNowUsd - gramPrevUsd;
+      const diffPct = (diffUsd / gramPrevUsd) * 100;
+      const threshold = m === 'silver' ? 0.0005 : 0.005;
+      const isUp = diffUsd > threshold;
+      const isDown = diffUsd < -threshold;
+      const sign = isUp ? '+' : (isDown ? '-' : '');
+      const arrow = isUp ? '▲ ' : (isDown ? '▼ ' : '');
+
+      if (isUp) diffCol.classList.add('up');
+      else if (isDown) diffCol.classList.add('down');
+
+      $('gramDiffUsd').textContent = arrow + sign + '$' + fmt(Math.abs(diffUsd), dec) + ' (' + sign + fmt(Math.abs(diffPct), 2) + '%)';
+      $('gramDiffIqd').textContent = hasFx ? (sign + fmt(Math.abs(diffUsd) * fx, 0) + ' د.ع / غرام') : '';
+    } else {
+      $('gramDiffUsd').textContent = '—';
+      $('gramDiffIqd').textContent = '';
+    }
+  }
+
+  function updateInspector(idx) {
+    if (!activeChartPoints.length) {
+      $('insPrice').textContent = '—';
+      $('insDelta').textContent = '';
+      $('insTime').textContent = 'لا توجد نقاط مسجلة بعد';
+      $('crossHairX').setAttribute('opacity', '0');
+      $('chartHoverDot').setAttribute('opacity', '0');
+      return;
+    }
+    const safeIdx = (idx == null || idx < 0 || idx >= activeChartPoints.length)
+      ? activeChartPoints.length - 1
+      : idx;
+    const pt = activeChartPoints[safeIdx];
+    const isLatest = (idx == null);
+    const refP = !isNaN(activeChartRefPrice) ? activeChartRefPrice : activeChartPoints[0].p;
+    const diff = pt.p - refP;
+    const sign = diff > 0.005 ? '+' : (diff < -0.005 ? '-' : '');
+
+    $('insPrice').textContent = '$' + fmt(pt.p, 2);
+    $('insDelta').textContent = !isNaN(refP)
+      ? '(' + sign + '$' + fmt(Math.abs(diff), 2) + ')'
+      : '';
+    $('insDelta').style.color = diff < -0.005 ? 'var(--dn)' : (diff > 0.005 ? 'var(--up)' : 'var(--mu)');
+
+    const tLabel = pt.t ? formatIraqTime(new Date(pt.t), true) : 'الآن';
+    $('insTime').textContent = (isLatest ? 'الأحدث: ' : 'نقطة: ') + tLabel + ' (بغداد)';
+
+    if (!isLatest && pt.x != null && pt.y != null) {
+      $('crossHairX').setAttribute('x1', pt.x);
+      $('crossHairX').setAttribute('x2', pt.x);
+      $('crossHairX').setAttribute('opacity', '1');
+      $('chartHoverDot').setAttribute('cx', pt.x);
+      $('chartHoverDot').setAttribute('cy', pt.y);
+      $('chartHoverDot').setAttribute('opacity', '1');
+    } else {
+      $('crossHairX').setAttribute('opacity', '0');
+      $('chartHoverDot').setAttribute('opacity', '0');
+    }
+  }
+
+  function renderPerformanceAndChart() {
+    const m = state.active;
+    const cfg = METALS[m];
+    const ms = state[m];
+    const cur = parsePos(ms.oz);
+
+    $('rate1Btn').classList.toggle('active', state.pollSec === 1);
+    $('rate5Btn').classList.toggle('active', state.pollSec === 5);
+    $('tfLive').classList.toggle('active', state.chartTf === 'live');
+    $('tf1h').classList.toggle('active', state.chartTf === '1h');
+    $('tfDay').classList.toggle('active', state.chartTf === 'day');
+    $('baseOpen').classList.toggle('active', state.chartBase === 'open');
+    $('basePrev').classList.toggle('active', state.chartBase === 'prev');
+    $('perfMetalTitle').textContent = 'أداء ' + cfg.name + ' اليومي';
+
+    updateClockOnly();
+
+    if (!isNaN(cur) && (ms.open == null || isNaN(ms.open))) {
+      recordPricePoint(m, cur);
+    }
+
+    const openP = (ms.open != null && !isNaN(ms.open)) ? ms.open : cur;
+    const prevCloseP = getEffectivePrevCloseOz(m);
+    const highP = (ms.high != null && !isNaN(ms.high)) ? Math.max(ms.high, !isNaN(cur) ? cur : -Infinity) : cur;
+    const lowP = (ms.low != null && !isNaN(ms.low)) ? Math.min(ms.low, !isNaN(cur) ? cur : Infinity) : cur;
+
+    const hasDiff = !isNaN(cur) && !isNaN(openP) && openP > 0;
+    const diffUsd = hasDiff ? (cur - openP) : 0;
+    const diffPct = hasDiff ? ((diffUsd / openP) * 100) : 0;
+    const lossUsd = (hasDiff && diffUsd < 0) ? Math.abs(diffUsd) : 0;
+    const lossPct = (hasDiff && diffUsd < 0) ? Math.abs(diffPct) : 0;
+
+    const isUp = diffUsd > 0.005;
+    const isDown = diffUsd < -0.005;
+
+    $('openPrice').textContent = !isNaN(openP) ? ('$' + fmt(openP, 2)) : '—';
+
+    const sign = isUp ? '+' : (isDown ? '-' : '');
+    $('chgPrice').textContent = hasDiff
+      ? (sign + '$' + fmt(Math.abs(diffUsd), 2) + ' (' + sign + fmt(Math.abs(diffPct), 2) + '%)')
+      : '—';
+
+    const badge = $('dayChangeBadge');
+    badge.classList.remove('up', 'down');
+    if (isUp) badge.classList.add('up');
+    else if (isDown) badge.classList.add('down');
+    badge.textContent = hasDiff
+      ? ((isUp ? '▲ +' : (isDown ? '▼ -' : '')) + fmt(Math.abs(diffPct), 2) + '% (' + (isUp ? '+' : (isDown ? '-' : '')) + '$' + fmt(Math.abs(diffUsd), 2) + ')')
+      : '0.00% ($0.00)';
+
+    $('chgBox').classList.remove('up', 'down');
+    if (isUp) $('chgBox').classList.add('up');
+    else if (isDown) $('chgBox').classList.add('down');
+
+    const lossBox = $('lossBox');
+    if (isDown) {
+      lossBox.classList.remove('no-loss');
+      lossBox.classList.add('has-loss');
+      $('lossVal').textContent = '-$' + fmt(lossUsd, 2) + ' (-' + fmt(lossPct, 2) + '%)';
+    } else {
+      lossBox.classList.remove('has-loss');
+      lossBox.classList.add('no-loss');
+      $('lossVal').textContent = '$0.00 (لا انخفاض)';
+    }
+
+    renderGramComparison();
+
+    if (!isNaN(highP) && !isNaN(lowP) && !isNaN(cur)) {
+      $('highLbl').textContent = 'أعلى: $' + fmt(highP, 2);
+      $('lowLbl').textContent = 'أدنى: $' + fmt(lowP, 2);
+      const span = highP - lowP;
+      const ratio = span > 0.005 ? Math.max(0, Math.min(100, ((cur - lowP) / span) * 100)) : 50;
+      $('rangeFill').style.width = ratio.toFixed(1) + '%';
+      $('rangeDot').style.left = ratio.toFixed(1) + '%';
+    } else {
+      $('highLbl').textContent = 'أعلى: —';
+      $('lowLbl').textContent = 'أدنى: —';
+      $('rangeFill').style.width = '50%';
+      $('rangeDot').style.left = '50%';
+    }
+
+    const rawSeries = Array.isArray(ms.series) ? ms.series : [];
+    const nowTs = Date.now();
+    let filteredSeries = rawSeries;
+    if (state.chartTf === 'live') {
+      filteredSeries = rawSeries.slice(-45);
+    } else if (state.chartTf === '1h') {
+      const oneHourAgo = nowTs - 3600 * 1000;
+      const recent = rawSeries.filter(item => item.t >= oneHourAgo);
+      filteredSeries = recent.length >= 2 ? recent : rawSeries.slice(-60);
+    }
+
+    const pts = filteredSeries.length
+      ? filteredSeries.map(item => ({ p: item.p, t: item.t || nowTs }))
+      : (!isNaN(cur) ? [{ p: openP || cur, t: nowTs - 1000 }, { p: cur, t: nowTs }] : []);
+
+    const refPrice = (state.chartBase === 'prev' && !isNaN(prevCloseP))
+      ? prevCloseP
+      : (!isNaN(openP) ? openP : (pts.length ? pts[0].p : NaN));
+    activeChartRefPrice = refPrice;
+
+    const refDelta = (!isNaN(cur) && !isNaN(refPrice)) ? (cur - refPrice) : 0;
+    const chartColor = refDelta < -0.005 ? '#f27c7c' : '#5ad19a';
+    $('chartLine').setAttribute('stroke', chartColor);
+    $('chartEndDot').setAttribute('fill', chartColor);
+    $('gradStop1').setAttribute('stop-color', chartColor);
+    $('gradStop2').setAttribute('stop-color', chartColor);
+
+    if (pts.length >= 1) {
+      const rawVals = pts.map(item => item.p);
+      const values = rawVals.length === 1 ? [rawVals[0] * 0.999, rawVals[0] * 1.001] : rawVals;
+      const minV = Math.min(...values, !isNaN(refPrice) ? refPrice : Infinity);
+      const maxV = Math.max(...values, !isNaN(refPrice) ? refPrice : -Infinity);
+      const pad = Math.max((maxV - minV) * 0.14, maxV * 0.0008, 0.05);
+      const lo = minV - pad;
+      const hi = maxV + pad;
+      const w = 472;
+      const h = 124;
+      const topPad = 8;
+
+      const mapX = (idx, total) => total <= 1 ? w : roundTo((idx / (total - 1)) * w, 1);
+      const mapY = val => roundTo(topPad + (1 - ((val - lo) / (hi - lo))) * h, 1);
+
+      const coords = pts.map((item, idx) => {
+        const x = mapX(idx, pts.length);
+        const y = mapY(item.p);
+        return { p: item.p, t: item.t, x, y };
+      });
+      activeChartPoints = coords;
+
+      const polyStr = coords.map(c => c.x + ',' + c.y).join(' ');
+      const areaStr = '0,' + (topPad + h) + ' ' + polyStr + ' ' + coords[coords.length - 1].x + ',' + (topPad + h);
+
+      $('chartLine').setAttribute('points', polyStr);
+      $('chartArea').setAttribute('points', areaStr);
+      $('chartEndDot').setAttribute('cx', coords[coords.length - 1].x);
+      $('chartEndDot').setAttribute('cy', coords[coords.length - 1].y);
+
+      if (!isNaN(refPrice)) {
+        const refY = Math.max(topPad, Math.min(topPad + h, mapY(refPrice)));
+        $('openRefLine').setAttribute('y1', refY);
+        $('openRefLine').setAttribute('y2', refY);
+        $('openRefLine').setAttribute('opacity', '1');
+        $('chartRefLabel').textContent = (state.chartBase === 'prev' ? 'الإغلاق السابق: $' : 'الافتتاح: $') + fmt(refPrice, 2);
+      } else {
+        $('openRefLine').setAttribute('opacity', '0');
+        $('chartRefLabel').textContent = 'المرجع: —';
+      }
+
+      const firstP = pts[0].p;
+      const lastP = pts[pts.length - 1].p;
+      const spanDelta = lastP - firstP;
+      const tfNames = { live: 'مباشر (آخر 45 نقطة)', '1h': 'آخر ساعة', day: 'مسار الجلسة اليومية' };
+      $('chartStatus').textContent = tfNames[state.chartTf] || 'مسار التحديث المباشر';
+      $('chartDelta').textContent = (spanDelta >= 0 ? '+' : '-') + '$' + fmt(Math.abs(spanDelta), 2);
+      $('chartDelta').style.color = spanDelta < -0.005 ? 'var(--dn)' : (spanDelta > 0.005 ? 'var(--up)' : 'var(--mu)');
+
+      $('chartStartTime').textContent = 'البداية: ' + formatIraqTime(new Date(pts[0].t), false);
+      $('chartEndTime').textContent = 'الأحدث: ' + formatIraqTime(new Date(pts[pts.length - 1].t), false);
+      updateInspector(hoverIdx);
+    } else {
+      activeChartPoints = [];
+      $('chartLine').setAttribute('points', '');
+      $('chartArea').setAttribute('points', '');
+      $('chartStartTime').textContent = 'البداية: —';
+      $('chartEndTime').textContent = 'الأحدث: —';
+      $('chartRefLabel').textContent = 'المرجع: —';
+      updateInspector(null);
+    }
+  }
+
+  function setNetStatus(mode, text) {
+    const pill = $('netPill');
+    if (pill.dataset.mode === mode && $('netTxt').textContent === text) return;
+    pill.dataset.mode = mode;
+    pill.classList.remove('offline', 'loading');
+    if (mode === 'offline') pill.classList.add('offline');
+    if (mode === 'loading') pill.classList.add('loading');
+    $('netTxt').textContent = text;
+  }
+
+  function flashElement(el, dir) {
+    if (!el || !dir) return;
+    const cls = dir > 0 ? 'flash-up' : 'flash-dn';
+    el.classList.remove('flash-up', 'flash-dn');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    setTimeout(() => el.classList.remove(cls), 550);
+  }
+
+  function updateSyncHeader() {
+    $('lastSync').textContent = state.lastSyncTime ? ('آخر تحديث: ' + state.lastSyncTime) : 'آخر تحديث: محفوظ محلياً';
+    const gVal = parsePos(state.gold.oz);
+    const sVal = parsePos(state.silver.oz);
+
+    const mg = $('miniGold');
+    const ms = $('miniSilver');
+    const newGoldTxt = 'XAU: ' + (!isNaN(gVal) ? '$' + fmt(gVal, 2) : '—');
+    const newSilverTxt = 'XAG: ' + (!isNaN(sVal) ? '$' + fmt(sVal, 2) : '—');
+
+    if (mg.textContent !== newGoldTxt) {
+      mg.textContent = newGoldTxt;
+      if (!isNaN(gVal) && !isNaN(lastGoldVal) && gVal !== lastGoldVal) {
+        flashElement(mg, gVal - lastGoldVal);
+      }
+      lastGoldVal = gVal;
+    }
+    if (ms.textContent !== newSilverTxt) {
+      ms.textContent = newSilverTxt;
+      if (!isNaN(sVal) && !isNaN(lastSilverVal) && sVal !== lastSilverVal) {
+        flashElement(ms, sVal - lastSilverVal);
+      }
+      lastSilverVal = sVal;
+    }
+
+    const ab = $('autoBtn');
+    ab.textContent = state.autoSync ? 'تلقائي: مفعّل' : 'تلقائي: متوقف';
+    ab.classList.toggle('auto-on', state.autoSync);
+    $('ozModeTag').textContent = state.autoSync ? ('مباشر (' + state.pollSec + 'ث)') : 'وضع يدوي';
+  }
+
+  function applyFxSourceToInput() {
+    const src = state.fxSource;
+    $('fxSource').value = src;
+    const fab = $('fxAutoBtn');
+    fab.textContent = state.fxAuto ? 'صرف تلقائي' : 'صرف يدوي';
+    fab.classList.toggle('auto-on', state.fxAuto);
+
+    if (src === 'market') {
+      $('fxTag').textContent = 'السوق المحلي';
+      $('fxSourceNote').textContent = FX_PRESETS.market.note;
+      if (state.fxAuto && !state.fx) state.fx = FX_PRESETS.market.rate;
+    } else if (src === 'official') {
+      $('fxTag').textContent = 'مرجع رسمي';
+      $('fxSourceNote').textContent = FX_PRESETS.official.note;
+      if (state.fxAuto && !state.fx) state.fx = FX_PRESETS.official.rate;
+    } else if (src === 'fx_api') {
+      $('fxTag').textContent = 'مؤشر FX';
+      $('fxSourceNote').textContent = 'المصدر: مؤشر سعر الصرف العالمي USD/IQD';
+      if (state.fxAuto && state.fxApiRate) state.fx = state.fxApiRate;
+    } else {
+      $('fxTag').textContent = 'يدوي مخصص';
+      $('fxSourceNote').textContent = 'إدخال يدوي مباشر من قِبل المستخدم';
+    }
+    if (document.activeElement !== $('fx')) {
+      $('fx').value = state.fx || '';
+    }
+    const fVal = parsePos(state.fx);
+    $('fxRefVal').textContent = !isNaN(fVal) ? ('100$ = ' + fmt(fVal * 100, 0) + ' د.ع') : '100$ = —';
+  }
+
+  /* جلب أسعار المعادن مع نظام تراجع (Fallback) متعدد المصادر لضمان السلاسة وعدم الانقطاع */
+  const PRICE_LIMITS = { XAU: [300, 30000], XAG: [3, 1500] };
+  /* رفض القفزات الشاذة: لا يُقبل سعر ينحرف أكثر من 10% عن آخر نقطة خلال 10 دقائق */
+  const sane = (m, p) => {
+    const sr = state[m].series, l = sr.length ? sr[sr.length - 1] : null;
+    return !l || Date.now() - l.t > 600000 || Math.abs(p / l.p - 1) < 0.1;
+  };
+  /* مهلة مستقلة لكل طلب: بطء مصدر واحد لا يُسقط المصادر الاحتياطية */
+  async function getJson(url, ms) {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: c.signal, cache: 'no-store' });
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; } finally { clearTimeout(t); }
+  }
+  async function fetchMetalQuote(symbol) {
+    const [lo, hi] = PRICE_LIMITS[symbol];
+    const ok = p => isFinite(p) && p >= lo && p <= hi;
+    const j1 = await getJson('https://api.gold-api.com/price/' + symbol, 3500);
+    const p1 = parseFloat(j1 && j1.price);
+    if (ok(p1)) return { price: p1, prevClose: parseFloat(j1.prev_close_price || j1.prevClose), open: parseFloat(j1.open_price || j1.open), source: 'gold-api' };
+    const j2 = await getJson('https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/' + symbol + '/USD', 3500);
+    const sp = Array.isArray(j2) && j2[0] && Array.isArray(j2[0].spreadProfilePrices) ? j2[0].spreadProfilePrices[0] : null;
+    if (sp) { const mid = (parseFloat(sp.bid) + parseFloat(sp.ask)) / 2; if (ok(mid)) return { price: mid, prevClose: NaN, open: NaN, source: 'swissquote' }; }
+    const j3 = await getJson('https://data-asg.goldprice.org/dbXRates/USD', 3500);
+    const it = j3 && Array.isArray(j3.items) ? j3.items[0] : null;
+    if (it) {
+      const p3 = parseFloat(symbol === 'XAU' ? it.xauPrice : it.xagPrice);
+      if (ok(p3)) return { price: p3, prevClose: parseFloat(symbol === 'XAU' ? it.xauClose : it.xagClose), open: NaN, source: 'goldprice' };
+    }
+    return null;
+  }
+
+  async function fetchLivePrices(force) {
+    if (isFetching) return;
+
+    const needMetals = state.autoSync;
+    const needFxApi = state.fxAuto && state.fxSource === 'fx_api';
+
+    if (!force && !needMetals && !needFxApi) {
+      setNetStatus('offline', 'التحديث التلقائي متوقف (وضع يدوي / أوفلاين)');
+      updateSyncHeader();
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setNetStatus('offline', 'وضع بدون إنترنت — يعمل بآخر سعر محفوظ');
+      updateSyncHeader();
+      return;
+    }
+
+    isFetching = true;
+    if (force || !state.lastSyncTime) {
+      setNetStatus('loading', 'جارٍ تحديث أسعار البورصة...');
+    }
+
+    try {
+      const nowMs = Date.now();
+      const fetchFxNow = needFxApi && (force || nowMs - lastFxApiFetch >= 30000);
+
+      const tasks = [fetchMetalQuote('XAU'), fetchMetalQuote('XAG')];
+      if (fetchFxNow) tasks.push(getJson('https://open.er-api.com/v6/latest/USD', 4000));
+      const results = await Promise.all(tasks);
+      if (!results[0] && !results[1] && !(fetchFxNow && results[2])) throw new Error('feeds unreachable');
+
+      const qGold = results[0];
+      const qSilver = results[1];
+      let changed = false;
+
+      if (qGold && sane('gold', qGold.price)) {
+        recordPricePoint('gold', qGold.price, qGold.prevClose, qGold.open);
+        if (state.autoSync) {
+          const gStr = roundTo(qGold.price, 2).toFixed(2);
+          if (state.gold.oz !== gStr) {
+            state.gold.oz = gStr;
+            changed = true;
+          }
+        }
+      }
+
+      if (qSilver && sane('silver', qSilver.price)) {
+        recordPricePoint('silver', qSilver.price, qSilver.prevClose, qSilver.open);
+        if (state.autoSync) {
+          const sStr = roundTo(qSilver.price, 2).toFixed(2);
+          if (state.silver.oz !== sStr) {
+            state.silver.oz = sStr;
+            changed = true;
+          }
+        }
+      }
+
+      if (fetchFxNow && results[2] && results[2].rates) {
+        lastFxApiFetch = nowMs;
+        const iqdRate = parseFloat(results[2].rates.IQD);
+        if (!isNaN(iqdRate) && iqdRate > 100) {
+          const fxStr = String(roundTo(iqdRate, 2));
+          state.fxApiRate = fxStr;
+          if (state.fx !== fxStr) {
+            state.fx = fxStr;
+            if (document.activeElement !== $('fx')) {
+              $('fx').value = state.fx;
+            }
+            changed = true;
+          }
+        }
+      }
+
+      state.lastSyncTime = formatNow();
+      persistState(false);
+
+      if (state.autoSync && document.activeElement !== $('oz')) {
+        const curOz = state[state.active].oz;
+        if ($('oz').value !== curOz) {
+          $('oz').value = curOz;
+        }
+      }
+
+      const sess = getMarketSessionInfo();
+      const statusSuffix = sess.isOpen
+        ? ('متصل — تحديث كل ' + state.pollSec + (state.pollSec === 1 ? ' ثانية' : ' ثوانٍ'))
+        : 'متصل (السوق مغلق — أسعار الإغلاق)';
+      setNetStatus('online', statusSuffix);
+
+      updateSyncHeader();
+      renderPerformanceAndChart();
+      if (changed || force) {
+        calc(false);
+      }
+    } catch (err) {
+      setNetStatus('offline', 'تعذر الاتصال بالبورصة — يعمل بآخر سعر محفوظ');
+      updateSyncHeader();
+      renderPerformanceAndChart();
+    } finally {
+      isFetching = false;
+    }
+  }
+
+  function startAutoPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    const ms = state.pollSec === 1 ? 1000 : 5000;
+    pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if ((state.autoSync || (state.fxAuto && state.fxSource === 'fx_api')) && (!navigator || navigator.onLine !== false)) {
+        fetchLivePrices(false);
+      } else {
+        updateSyncHeader();
+        renderPerformanceAndChart();
+      }
+    }, ms);
+  }
+
+  function startClockTicker() {
+    if (clockTimer) clearInterval(clockTimer);
+    clockTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      updateClockOnly();
+    }, 1000);
+  }
+
+  function renderMetalUI() {
+    const m = state.active;
+    const cfg = METALS[m];
+    const ms = state[m];
+
+    document.body.classList.toggle('silver', m === 'silver');
+    Q('.tab').forEach(b => {
+      const on = b.dataset.m === m;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    $('ozLbl').textContent = cfg.ozLabel;
+    $('tblTitle').textContent = cfg.tblTitle;
+    $('tblHint').textContent = cfg.tblHint;
+    $('colGrade').textContent = cfg.colGrade;
+    $('pieceTitle').textContent = cfg.pieceTitle;
+    $('gradeLbl').textContent = cfg.gradeLbl;
+
+    $('cmpGrade').innerHTML = cfg.grades.map(gr =>
+      '<option value="' + gr.val + '"' + (gr.val === (ms.cmpKt || cfg.defaultGrade) ? ' selected' : '') + '>' + gr.shortOpt + '</option>'
+    ).join('');
+
+    $('rows').innerHTML = cfg.grades.map(gr =>
+      '<tr class="' + (gr.hot ? 'h' : '') + '"><td><i>' + gr.label + '</i></td><td>' +
+      fmt(gr.purity * 100, gr.val === '999.9' ? 2 : 1) + '%</td><td class="usd" data-p="' +
+      gr.purity + '"></td><td class="iqd" data-p="' + gr.purity + '"></td></tr>'
+    ).join('');
+
+    usdCells = Array.from(Q('td.usd'));
+    iqdCells = Array.from(Q('td.iqd'));
+
+    $('kt').innerHTML = cfg.grades.map(gr =>
+      '<option value="' + gr.val + '"' + (gr.val === ms.kt ? ' selected' : '') + '>' + gr.opt + '</option>'
+    ).join('');
+
+    $('chips').innerHTML = cfg.chips.map(c =>
+      '<button type="button" class="chip" data-w="' + c.w + '" data-u="' + c.u + '">' + c.t + '</button>'
+    ).join('');
+
+    $('oz').value = ms.oz || '';
+    $('prevCloseOz').value = ms.prevCloseOz || '';
+    $('cmpGrade').value = ms.cmpKt || cfg.defaultGrade;
+    applyFxSourceToInput();
+    $('wt').value = ms.wt || '';
+    $('wu').value = ms.wu || 'g';
+    $('kt').value = ms.kt || cfg.defaultGrade;
+    $('mk').value = ms.mk || '';
+    $('mkt').value = ms.mkt || 'g';
+    $('mkc').value = ms.mkc || 'usd';
+    $('tax').value = ms.tax || '';
+
+    updateSyncHeader();
+    calc(false);
+  }
+
+  function saveInputs() {
+    const m = state.active;
+    const ms = state[m];
+    ms.oz = $('oz').value;
+    ms.prevCloseOz = $('prevCloseOz').value;
+    ms.cmpKt = $('cmpGrade').value;
+    state.fx = $('fx').value;
+    state.fxSource = $('fxSource').value;
+    ms.wt = $('wt').value;
+    ms.wu = $('wu').value;
+    ms.kt = $('kt').value;
+    ms.mk = $('mk').value;
+    ms.mkt = $('mkt').value;
+    ms.mkc = $('mkc').value;
+    ms.tax = $('tax').value;
+    persistState(false);
+  }
+
+  function calc(shouldSave = true) {
+    if (shouldSave) saveInputs();
+    updateSyncHeader();
+    renderPerformanceAndChart();
+
+    const m = state.active;
+    const cfg = METALS[m];
+    const ms = state[m];
+
+    const oz = parsePos(ms.oz);
+    const prevOz = getEffectivePrevCloseOz(m);
+    const fx = parsePos(state.fx);
+    const hasOz = !isNaN(oz);
+    const hasPrevOz = !isNaN(prevOz);
+    const hasFx = !isNaN(fx);
+    const gramBaseUsd = hasOz ? (oz / OZ) : NaN;
+    const prevGramBaseUsd = hasPrevOz ? (prevOz / OZ) : NaN;
+
+    document.body.classList.toggle('noiqd', !hasFx);
+    $('fxRefVal').textContent = hasFx ? ('100$ = ' + fmt(fx * 100, 0) + ' د.ع') : '100$ = —';
+
+    const gOz = parsePos(state.gold.oz);
+    const sOz = parsePos(state.silver.oz);
+    if (!isNaN(gOz) && !isNaN(sOz) && sOz > 0) {
+      const r = gOz / sOz;
+      $('ratioBar').style.display = 'block';
+      $('ratioVal').textContent = '1 : ' + fmt(r, 1);
+      $('ratioDesc').textContent = 'تعني أن أونصة ذهب واحدة تعادل قيمة ' + fmt(r, 1) + ' أونصة فضة تقريباً (سعر الذهب ÷ سعر الفضة)، وتُستخدم لمقارنة قوة تسعير المعدنين.';
+    } else {
+      $('ratioBar').style.display = 'none';
+    }
+
+    const dec = m === 'silver' ? 3 : 2;
+    const deltaThresh = m === 'silver' ? 0.0005 : 0.005;
+    for (let i = 0; i < usdCells.length; i++) {
+      const cell = usdCells[i];
+      const p = parseFloat(cell.dataset.p);
+      const valUsd = hasOz ? (gramBaseUsd * p) : NaN;
+      if (!hasOz) {
+        if (cell.textContent !== '—') cell.textContent = '—';
+      } else {
+        let deltaHtml = '';
+        if (hasPrevOz) {
+          const prevValUsd = prevGramBaseUsd * p;
+          const dUsd = valUsd - prevValUsd;
+          const isUp = dUsd > deltaThresh;
+          const isDown = dUsd < -deltaThresh;
+          const cls = isUp ? 'up' : (isDown ? 'down' : 'flat');
+          const sign = isUp ? '+' : (isDown ? '-' : '');
+          deltaHtml = '<span class="gram-delta ' + cls + '">' + sign + '$' + fmt(Math.abs(dUsd), dec) + '</span>';
+        }
+        const nextHtml = fmt(valUsd, dec) + deltaHtml;
+        if (cell.innerHTML !== nextHtml) cell.innerHTML = nextHtml;
+      }
+    }
+    for (let i = 0; i < iqdCells.length; i++) {
+      const cell = iqdCells[i];
+      const p = parseFloat(cell.dataset.p);
+      const valIqd = (hasOz && hasFx) ? (gramBaseUsd * p * fx) : NaN;
+      if (!hasOz || !hasFx) {
+        if (cell.textContent !== '—') cell.textContent = '—';
+      } else {
+        let deltaHtml = '';
+        if (hasPrevOz) {
+          const prevValIqd = prevGramBaseUsd * p * fx;
+          const dIqd = valIqd - prevValIqd;
+          const isUp = dIqd > 0.5;
+          const isDown = dIqd < -0.5;
+          const cls = isUp ? 'up' : (isDown ? 'down' : 'flat');
+          const sign = isUp ? '+' : (isDown ? '-' : '');
+          deltaHtml = '<span class="gram-delta ' + cls + '">' + sign + fmt(Math.abs(dIqd), 0) + '</span>';
+        }
+        const nextHtml = fmt(valIqd, 0) + deltaHtml;
+        if (cell.innerHTML !== nextHtml) cell.innerHTML = nextHtml;
+      }
+    }
+
+    const gradeObj = cfg.grades.find(x => x.val === ms.kt) || cfg.grades[0];
+    const purity = gradeObj.purity;
+
+    const rawW = parsePos(ms.wt);
+    const unit = UNITS[ms.wu] || UNITS.g;
+    const weightInGrams = !isNaN(rawW) ? (rawW * unit.factor) : NaN;
+    const hasWeight = !isNaN(weightInGrams);
+
+    const metalUsd = (hasOz && hasWeight) ? (gramBaseUsd * purity * weightInGrams) : NaN;
+    const hasMetal = !isNaN(metalUsd);
+
+    const mkVal = parseNonNeg(ms.mk);
+    const mkType = ms.mkt;
+    const mkCurr = ms.mkc;
+    const taxPct = parseNonNeg(ms.tax);
+
+    const hasMkInput = !isNaN(mkVal) && mkVal > 0 && hasWeight;
+    const hasTaxInput = !isNaN(taxPct) && taxPct > 0 && hasMetal;
+
+    let mkTotUsd = 0;
+    let mkTotIqd = 0;
+    let mkMissingFx = false;
+
+    if (hasMkInput) {
+      const rawMkTotal = (mkType === 'g') ? (mkVal * weightInGrams) : mkVal;
+      if (mkCurr === 'usd') {
+        mkTotUsd = rawMkTotal;
+        mkTotIqd = hasFx ? (rawMkTotal * fx) : NaN;
+      } else {
+        mkTotIqd = rawMkTotal;
+        if (hasFx) {
+          mkTotUsd = rawMkTotal / fx;
+        } else {
+          mkTotUsd = NaN;
+          mkMissingFx = true;
+        }
+      }
+    }
+
+    const subUsd = (hasMetal && !isNaN(mkTotUsd)) ? (metalUsd + mkTotUsd) : NaN;
+    const taxUsd = (!isNaN(subUsd) && hasTaxInput) ? (subUsd * (taxPct / 100)) : 0;
+    const totUsd = !isNaN(subUsd) ? (subUsd + taxUsd) : NaN;
+
+    const metalIqd = (hasFx && hasMetal) ? (metalUsd * fx) : NaN;
+    const subIqd = (hasFx && hasMetal) ? (metalIqd + (isNaN(mkTotIqd) ? 0 : mkTotIqd)) : NaN;
+    const taxIqd = (!isNaN(subIqd) && hasTaxInput) ? (subIqd * (taxPct / 100)) : 0;
+    const totIqd = !isNaN(subIqd) ? (subIqd + taxIqd) : NaN;
+
+    $('preUsd').textContent = hasMetal ? ('$' + fmt(metalUsd, 2)) : '—';
+    $('preIqd').textContent = (hasFx && hasMetal) ? (fmt(metalIqd, 0) + ' د.ع') : '';
+
+    $('postUsd').textContent = !isNaN(subUsd) ? ('$' + fmt(subUsd, 2)) : (mkMissingFx ? 'بحاجة لسعر الصرف' : '—');
+    $('postIqd').textContent = (hasFx && !isNaN(subIqd)) ? (fmt(subIqd, 0) + ' د.ع') : '';
+
+    let lbl = 'السعر الإجمالي';
+    if (hasMkInput && hasTaxInput) lbl = 'السعر الإجمالي (شامل المصنعية والضريبة)';
+    else if (hasMkInput) lbl = 'السعر الإجمالي (شامل المصنعية / الصياغة)';
+    else if (hasTaxInput) lbl = 'السعر الإجمالي (شامل الضريبة)';
+    else if (hasMetal) lbl = 'السعر الإجمالي (' + cfg.name + ' خام)';
+    $('totLbl').textContent = lbl;
+
+    $('tot').textContent = !isNaN(totUsd) ? fmt(totUsd, 2) : '—';
+
+    let iqdTxt = '';
+    if (hasFx && !isNaN(totIqd)) {
+      iqdTxt = fmt(totIqd, 0) + ' دينار عراقي';
+    } else if (mkMissingFx) {
+      iqdTxt = 'أدخل سعر الصرف لتحويل مصنعية الدينار إلى دولار';
+    }
+    $('toti').textContent = iqdTxt;
+
+    const rows = [];
+    if (hasWeight) {
+      if (ms.wu !== 'g') {
+        rows.push('<div class="bd-row"><span>الوزن المعادل بالغرام:</span><b>' + fmt(weightInGrams, 3) + ' غ</b></div>');
+      }
+      rows.push('<div class="bd-row"><span>' + cfg.pureLabel + '</span><b>' + fmt(weightInGrams * purity, 3) + ' غ</b></div>');
+    }
+    if (hasMkInput) {
+      if (!isNaN(mkTotUsd)) {
+        const iqdPart = (hasFx && !isNaN(mkTotIqd)) ? ' (' + fmt(mkTotIqd, 0) + ' د.ع)' : '';
+        rows.push('<div class="bd-row"><span>أجور المصنعية:</span><b>$' + fmt(mkTotUsd, 2) + iqdPart + '</b></div>');
+      } else if (!isNaN(mkTotIqd)) {
+        rows.push('<div class="bd-row"><span>أجور المصنعية:</span><b>' + fmt(mkTotIqd, 0) + ' د.ع</b></div>');
+      }
+    }
+    if (hasTaxInput && !isNaN(taxUsd)) {
+      const iqdPart = (hasFx && !isNaN(taxIqd)) ? ' (' + fmt(taxIqd, 0) + ' د.ع)' : '';
+      rows.push('<div class="bd-row"><span>الضريبة (' + fmt(taxPct, 1) + '%):</span><b>$' + fmt(taxUsd, 2) + iqdPart + '</b></div>');
+    }
+
+    const bd = $('bdList');
+    if (rows.length) {
+      bd.innerHTML = rows.join('');
+      bd.style.display = 'grid';
+    } else {
+      bd.style.display = 'none';
+    }
+
+    if (hasMetal && !isNaN(totUsd)) {
+      const gradeTxt = m === 'gold' ? ('عيار ' + gradeObj.label) : ('نقاوة ' + gradeObj.label);
+      const wtTxt = ms.wu === 'g'
+        ? (fmt(rawW, 2) + ' غ')
+        : (fmt(rawW, 2) + ' ' + unit.label + ' (' + fmt(weightInGrams, 2) + ' غ)');
+      const lines = [
+        'تسعيرة ' + cfg.name + ' (' + gradeTxt + ' | الوزن ' + wtTxt + ')',
+        '• سعر المعدن الخام: $' + fmt(metalUsd, 2) + (hasFx ? ' (' + fmt(metalIqd, 0) + ' د.ع)' : '')
+      ];
+      if (hasMkInput && !isNaN(mkTotUsd)) {
+        lines.push('• المصنعية: $' + fmt(mkTotUsd, 2) + (hasFx ? ' (' + fmt(mkTotIqd, 0) + ' د.ع)' : ''));
+      }
+      if (hasTaxInput && !isNaN(taxUsd)) {
+        lines.push('• الضريبة (' + fmt(taxPct, 1) + '%): $' + fmt(taxUsd, 2) + (hasFx ? ' (' + fmt(taxIqd, 0) + ' د.ع)' : ''));
+      }
+      lines.push('• الإجمالي النهائي: $' + fmt(totUsd, 2) + ((hasFx && !isNaN(totIqd)) ? ' (' + fmt(totIqd, 0) + ' د.ع)' : ''));
+      lastSummary = lines.join('\n');
+    } else {
+      lastSummary = '';
+    }
+  }
+
+  $('oz').addEventListener('input', () => {
+    if (state.autoSync) {
+      state.autoSync = false;
+      setNetStatus('offline', 'تعديل يدوي — التحديث التلقائي متوقف مؤقتاً');
+    }
+    calc(true);
+  });
+
+  $('prevCloseOz').addEventListener('input', () => {
+    const val = $('prevCloseOz').value.trim();
+    state[state.active].prevCloseOz = val;
+    state[state.active].prevCloseAuto = (val === '');
+    calc(true);
+  });
+
+  $('cmpGrade').addEventListener('change', () => {
+    state[state.active].cmpKt = $('cmpGrade').value;
+    calc(true);
+  });
+
+  Q('.rate-btn').forEach(btn => btn.addEventListener('click', () => {
+    const sec = parseInt(btn.dataset.sec, 10);
+    if (sec !== 1 && sec !== 5) return;
+    state.pollSec = sec;
+    state.autoSync = true;
+    persistState(true);
+    startAutoPolling();
+    fetchLivePrices(true);
+  }));
+
+  Q('.tf-btn[data-tf]').forEach(btn => btn.addEventListener('click', () => {
+    const tf = btn.dataset.tf;
+    if (['live', '1h', 'day'].includes(tf)) {
+      state.chartTf = tf;
+      hoverIdx = null;
+      persistState(true);
+      renderPerformanceAndChart();
+    }
+  }));
+
+  Q('.tf-btn[data-base]').forEach(btn => btn.addEventListener('click', () => {
+    const base = btn.dataset.base;
+    if (base === 'open' || base === 'prev') {
+      state.chartBase = base;
+      persistState(true);
+      renderPerformanceAndChart();
+    }
+  }));
+
+  /* معالجة التفاعل باللمس والماوس على الشارت مع توافق كامل لـ iOS Safari و Android Chrome */
+  function handleChartClientX(clientX) {
+    if (!activeChartPoints.length) return;
+    const rect = $('chartBox').getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.round(ratio * (activeChartPoints.length - 1));
+    hoverIdx = idx;
+    updateInspector(idx);
+  }
+
+  const chartBox = $('chartBox');
+  chartBox.addEventListener('pointerdown', e => {
+    isTouchingChart = true;
+    handleChartClientX(e.clientX);
+  });
+  chartBox.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' || isTouchingChart) {
+      handleChartClientX(e.clientX);
+    }
+  });
+  chartBox.addEventListener('pointerup', () => { isTouchingChart = false; });
+  chartBox.addEventListener('pointercancel', () => { isTouchingChart = false; });
+  chartBox.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'mouse') {
+      hoverIdx = null;
+      updateInspector(null);
+    }
+  });
+  chartBox.addEventListener('touchstart', e => {
+    if (e.touches && e.touches[0]) {
+      isTouchingChart = true;
+      handleChartClientX(e.touches[0].clientX);
+    }
+  }, { passive: true });
+  chartBox.addEventListener('touchmove', e => {
+    if (e.touches && e.touches[0]) {
+      handleChartClientX(e.touches[0].clientX);
+    }
+  }, { passive: true });
+  chartBox.addEventListener('touchend', () => { isTouchingChart = false; }, { passive: true });
+
+  $('autoBtn').addEventListener('click', () => {
+    state.autoSync = !state.autoSync;
+    saveInputs();
+    updateSyncHeader();
+    if (state.autoSync) {
+      fetchLivePrices(true);
+    } else {
+      setNetStatus('offline', 'التحديث التلقائي متوقف (وضع يدوي / أوفلاين)');
+    }
+  });
+
+  $('syncBtn').addEventListener('click', () => {
+    state.autoSync = true;
+    if (state.fxSource !== 'manual') {
+      state.fxAuto = true;
+    }
+    applyFxSourceToInput();
+    fetchLivePrices(true);
+  });
+
+  $('fxSource').addEventListener('change', () => {
+    state.fxSource = $('fxSource').value;
+    if (state.fxSource === 'market') {
+      state.fxAuto = true;
+      state.fx = FX_PRESETS.market.rate;
+    } else if (state.fxSource === 'official') {
+      state.fxAuto = true;
+      state.fx = FX_PRESETS.official.rate;
+    } else if (state.fxSource === 'fx_api') {
+      state.fxAuto = true;
+      if (state.fxApiRate) state.fx = state.fxApiRate;
+      fetchLivePrices(true);
+    } else {
+      state.fxAuto = false;
+    }
+    applyFxSourceToInput();
+    calc(true);
+  });
+
+  $('fxAutoBtn').addEventListener('click', () => {
+    state.fxAuto = !state.fxAuto;
+    if (state.fxAuto) {
+      if (state.fxSource === 'manual') {
+        state.fxSource = 'market';
+      }
+      if (state.fxSource === 'market') state.fx = FX_PRESETS.market.rate;
+      else if (state.fxSource === 'official') state.fx = FX_PRESETS.official.rate;
+      else if (state.fxSource === 'fx_api') {
+        if (state.fxApiRate) state.fx = state.fxApiRate;
+        fetchLivePrices(true);
+      }
+    } else {
+      state.fxSource = 'manual';
+    }
+    applyFxSourceToInput();
+    calc(true);
+  });
+
+  $('fx').addEventListener('input', () => {
+    state.fx = $('fx').value;
+    if (state.fxSource !== 'manual' || state.fxAuto) {
+      state.fxSource = 'manual';
+      state.fxAuto = false;
+      applyFxSourceToInput();
+    }
+    calc(true);
+  });
+
+  window.addEventListener('online', () => {
+    if (state.autoSync || (state.fxAuto && state.fxSource === 'fx_api')) {
+      fetchLivePrices(true);
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    setNetStatus('offline', 'انقطع الإنترنت — يعمل بآخر سعر محفوظ');
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      updateClockOnly();
+      if (state.autoSync || (state.fxAuto && state.fxSource === 'fx_api')) {
+        fetchLivePrices(true);
+      }
+    } else {
+      persistState(true);
+    }
+  });
+
+  window.addEventListener('pagehide', () => persistState(true));
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && (state.autoSync || (state.fxAuto && state.fxSource === 'fx_api'))) {
+      fetchLivePrices(true);
+    }
+  });
+
+  Q('.tab').forEach(b => b.addEventListener('click', () => {
+    saveInputs();
+    if (state.active === b.dataset.m) return;
+    state.active = b.dataset.m;
+    hoverIdx = null;
+    renderMetalUI();
+  }));
+
+  $('chips').addEventListener('click', e => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    $('wt').value = btn.dataset.w;
+    $('wu').value = btn.dataset.u;
+    calc(true);
+  });
+
+  $('reset').addEventListener('click', () => {
+    const m = state.active;
+    const keep = {
+      oz: state[m].oz,
+      prevCloseOz: state[m].prevCloseOz,
+      prevCloseAuto: state[m].prevCloseAuto,
+      cmpKt: state[m].cmpKt,
+      dayKey: state[m].dayKey,
+      open: state[m].open,
+      high: state[m].high,
+      low: state[m].low,
+      lastSeenOz: state[m].lastSeenOz,
+      series: state[m].series
+    };
+    state[m] = Object.assign({}, defaultState[m], keep);
+    persistState(true);
+    renderMetalUI();
+  });
+
+  function copyTextCompat(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        ta.setSelectionRange(0, text.length);
+      } catch (e) {}
+      try {
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        ok ? resolve() : reject();
+      } catch (err) {
+        document.body.removeChild(ta);
+        reject(err);
+      }
+    });
+  }
+
+  $('copyBtn').addEventListener('click', async () => {
+    if (!lastSummary) return;
+    try {
+      await copyTextCompat(lastSummary);
+      const b = $('copyBtn');
+      b.textContent = 'تم النسخ ✓';
+      b.classList.add('done');
+      setTimeout(() => { b.textContent = 'نسخ الفاتورة'; b.classList.remove('done'); }, 1800);
+    } catch (e) {}
+  });
+
+  $('shareBtn').addEventListener('click', async () => {
+    if (!lastSummary) return;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'حاسبة الذهب والفضة', text: lastSummary }); } catch (e) {}
+    } else {
+      $('copyBtn').click();
+    }
+  });
+
+  document.addEventListener('input', e => {
+    if (!e.target) return;
+    if (e.target.id === 'oz' || e.target.id === 'fx' || e.target.id === 'prevCloseOz') return;
+    calc(true);
+  });
+  document.addEventListener('change', e => {
+    if (!e.target || e.target.id === 'fxSource' || e.target.id === 'cmpGrade') return;
+    calc(true);
+  });
+
+  renderMetalUI();
+  fetchLivePrices(true);
+  startAutoPolling();
+  startClockTicker();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js')
+      .then(() => caches.open('gc-shell-v9')).then(c => c.add(location.href)).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>

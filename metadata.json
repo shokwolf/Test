@@ -1,0 +1,6 @@
+{
+  "name": "حاسبة الذهب والفضة",
+  "description": "آلة حاسبة للذهب والفضة حسب سعر صرف الدولار والدينار العراقي تعمل مع الإنترنت وبدونه مع تحديث تلقائي للأسعار.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
