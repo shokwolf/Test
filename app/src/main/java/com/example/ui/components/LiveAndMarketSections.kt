@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,6 +76,7 @@ import com.example.model.ConnectionMode
 import com.example.model.MarketSessionInfo
 import com.example.model.MetalState
 import com.example.model.MetalType
+import com.example.model.OunceComparisonSideUi
 import com.example.model.PricePulse
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GoldHighlight
@@ -147,6 +150,7 @@ fun TopHeaderBar(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveSyncBanner(
   connectionMode: ConnectionMode,
@@ -249,10 +253,10 @@ fun LiveSyncBanner(
     }
 
     // Controls row
-    Row(
+    FlowRow(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Row(
         modifier = Modifier
@@ -480,6 +484,7 @@ fun LiveSyncBanner(
           },
           label = "silverTickColor",
         )
+        val silverDec = if (silverOz != null && abs(silverOz * 100.0 - kotlin.math.round(silverOz * 100.0)) >= 0.05) 3 else 2
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
             text = "XAU: ${if (goldOz != null) "$${MarketTimeUtils.formatNumber(goldOz, 2)}" else "—"}",
@@ -488,7 +493,7 @@ fun LiveSyncBanner(
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "XAG: ${if (silverOz != null) "$${MarketTimeUtils.formatNumber(silverOz, 2)}" else "—"}",
+            text = "XAG: ${if (silverOz != null) "$${MarketTimeUtils.formatNumber(silverOz, silverDec)}" else "—"}",
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
             color = silverColor,
             fontWeight = FontWeight.Bold,
@@ -604,20 +609,19 @@ fun DailyPerformanceCard(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalCalcPalette.current
+  val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
   val curOz = MarketTimeUtils.parsePositive(metalState.ozInput)
-  val openOz = metalState.openOz ?: curOz
+  val openOz = GoldSilverMath.effectiveOpenOz(metalState)
   val prevCloseOz = GoldSilverMath.effectivePrevCloseOz(metalState)
   val highOz = listOfNotNull(metalState.highOz, curOz).maxOrNull()
   val lowOz = listOfNotNull(metalState.lowOz, curOz).minOrNull()
 
-  val hasDiff = curOz != null && openOz != null && openOz > 0.0
-  val diffUsd = if (hasDiff) curOz - openOz else 0.0
-  val diffPct = if (hasDiff) (diffUsd / openOz) * 100.0 else 0.0
-  val isUp = diffUsd > 0.005
-  val isDown = diffUsd < -0.005
+  val ouncePerf = remember(activeMetal, metalState, validFx) {
+    GoldSilverMath.computeOuncePerformance(activeMetal, metalState, validFx)
+  }
 
-  val gramCmp = remember(activeMetal, metalState, fxRate) {
-    GoldSilverMath.computeGramComparison(activeMetal, metalState, fxRate)
+  val gramCmp = remember(activeMetal, metalState, validFx) {
+    GoldSilverMath.computeGramComparison(activeMetal, metalState, validFx)
   }
 
   Column(
@@ -637,45 +641,40 @@ fun DailyPerformanceCard(
       .padding(12.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Card Header + Market Open Badge
+    // Card Header + Current Price (USD + IQD) + Market Open Badge
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalAlignment = Alignment.Top,
     ) {
       Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Text(
-          text = "أداء ${activeMetal.arabicName} اليومي",
+          text = "أداء ${activeMetal.arabicName} اليومي (دولار ودينار)",
           style = MaterialTheme.typography.titleSmall,
           color = palette.textPrimary,
         )
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-          val sign = if (isUp) "+" else if (isDown) "-" else ""
-          val arrow = if (isUp) "▲ " else if (isDown) "▼ " else ""
-          val chipBg = if (isUp) TrendUpBg else if (isDown) TrendDownBg else palette.cardInner
-          val chipBd = if (isUp) TrendUpBorder else if (isDown) TrendDownBorder else palette.border
-          val chipFg = if (isUp) TrendUp else if (isDown) TrendDown else palette.textMuted
-          val badgeTxt = if (hasDiff) {
-            "$arrow$sign${MarketTimeUtils.formatNumber(abs(diffPct), 2)}% ($sign$${MarketTimeUtils.formatNumber(abs(diffUsd), 2)})"
-          } else {
-            "0.00% ($0.00)"
-          }
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(999.dp))
-              .background(chipBg)
-              .border(1.dp, chipBd, RoundedCornerShape(999.dp))
-              .padding(horizontal = 10.dp, vertical = 4.dp),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
-              text = badgeTxt,
-              style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-              color = chipFg,
+              text = ouncePerf.curUsdText,
+              style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
+              color = palette.accentHighlight,
               fontWeight = FontWeight.Bold,
             )
+            if (ouncePerf.curIqdText.isNotEmpty()) {
+              Text(
+                text = "• ${ouncePerf.curIqdText}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = palette.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
           }
         }
       }
@@ -745,30 +744,21 @@ fun DailyPerformanceCard(
       }
     }
 
-    // 3 KPI Tiles
+    // Ounce Comparison: Current vs Session Open AND Current vs Previous Close (USD + IQD)
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      KpiTile(
-        label = "افتتاح اليوم (UTC / بغداد)",
-        value = if (openOz != null) "$${MarketTimeUtils.formatNumber(openOz, 2)}" else "—",
-        valueColor = palette.textPrimary,
+      OunceDiffTile(
+        title = "مقابل افتتاح اليوم",
+        refTitle = "سعر الافتتاح:",
+        side = ouncePerf.vsOpen,
         modifier = Modifier.weight(1f),
       )
-      val sign = if (isUp) "+" else if (isDown) "-" else ""
-      KpiTile(
-        label = "التغير عن الافتتاح",
-        value = if (hasDiff) "$sign$${MarketTimeUtils.formatNumber(abs(diffUsd), 2)}\n($sign${MarketTimeUtils.formatNumber(abs(diffPct), 2)}%)" else "—",
-        valueColor = if (isUp) TrendUp else if (isDown) TrendDown else palette.textPrimary,
-        modifier = Modifier.weight(1f),
-      )
-      KpiTile(
-        label = "قيمة الانخفاض اليومي",
-        value = if (isDown) "-$${MarketTimeUtils.formatNumber(abs(diffUsd), 2)}\n(-${MarketTimeUtils.formatNumber(abs(diffPct), 2)}%)" else "$0.00\n(لا انخفاض)",
-        valueColor = if (isDown) TrendDown else TrendUp,
-        bgColor = if (isDown) TrendDownBg else palette.cardInner,
-        borderColor = if (isDown) TrendDownBorder else palette.border.copy(alpha = 0.75f),
+      OunceDiffTile(
+        title = "مقابل الإغلاق السابق",
+        refTitle = "الإغلاق السابق:",
+        side = ouncePerf.vsPrevClose,
         modifier = Modifier.weight(1f),
       )
     }
@@ -800,47 +790,56 @@ fun DailyPerformanceCard(
           onSelect = onCmpGradeChange,
         )
 
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = "أونصة الإغلاق: $",
-            style = MaterialTheme.typography.labelSmall,
-            color = palette.textMuted,
-          )
-          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            BasicTextField(
-              value = metalState.prevCloseOzInput,
-              onValueChange = onPrevCloseChange,
-              singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              textStyle = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = MonoFontFamily,
-                color = palette.textPrimary,
-                textAlign = TextAlign.End,
-              ),
-              cursorBrush = SolidColor(palette.accent),
-              modifier = Modifier
-                .width(92.dp)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(7.dp))
-                .padding(horizontal = 8.dp, vertical = 12.dp)
-                .testTag("prev_close_oz_input"),
-              decorationBox = { inner ->
-                if (metalState.prevCloseOzInput.isEmpty()) {
-                  Text(
-                    text = prevCloseOz?.let { MarketTimeUtils.formatFixedInput(it, 2) } ?: "تلقائي",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textMuted.copy(alpha = 0.7f),
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth(),
-                  )
-                }
-                inner()
-              },
+        Column(horizontalAlignment = Alignment.End) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = "أونصة الإغلاق: $",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textMuted,
+            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              BasicTextField(
+                value = metalState.prevCloseOzInput,
+                onValueChange = onPrevCloseChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                textStyle = MaterialTheme.typography.labelMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  color = palette.textPrimary,
+                  textAlign = TextAlign.End,
+                ),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier
+                  .width(92.dp)
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(7.dp))
+                  .background(palette.surface)
+                  .border(1.dp, palette.border, RoundedCornerShape(7.dp))
+                  .padding(horizontal = 8.dp, vertical = 12.dp)
+                  .testTag("prev_close_oz_input"),
+                decorationBox = { inner ->
+                  if (metalState.prevCloseOzInput.isEmpty()) {
+                    Text(
+                      text = prevCloseOz?.let { MarketTimeUtils.formatFixedInput(it, 2) } ?: "تلقائي",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = palette.textMuted.copy(alpha = 0.7f),
+                      textAlign = TextAlign.End,
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
+                  inner()
+                },
+              )
+            }
+          }
+          if (prevCloseOz != null && validFx != null) {
+            Text(
+              text = "يعادل ${MarketTimeUtils.formatNumber(prevCloseOz * validFx, 0)} د.ع",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+              color = palette.textMuted,
             )
           }
         }
@@ -874,19 +873,29 @@ fun DailyPerformanceCard(
       }
     }
 
-    // Day High / Low Range Bar
+    // Day High / Low Range Bar (USD + IQD)
+    val rangeDec = if (activeMetal == MetalType.SILVER && ((lowOz != null && abs(lowOz * 100 - kotlin.math.round(lowOz * 100)) >= 0.05) || (highOz != null && abs(highOz * 100 - kotlin.math.round(highOz * 100)) >= 0.05))) 3 else 2
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          text = "أدنى: ${if (lowOz != null) "$${MarketTimeUtils.formatNumber(lowOz, 2)}" else "—"}",
-          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-          color = palette.textMuted,
-        )
-        val ratio = if (highOz != null && lowOz != null && curOz != null && (highOz - lowOz) > 0.005) {
+        Column(horizontalAlignment = Alignment.Start) {
+          Text(
+            text = "أدنى: ${if (lowOz != null) "$${MarketTimeUtils.formatNumber(lowOz, rangeDec)}" else "—"}",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+            color = palette.textMuted,
+          )
+          if (lowOz != null && validFx != null) {
+            Text(
+              text = "${MarketTimeUtils.formatNumber(lowOz * validFx, 0)} د.ع",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+              color = palette.textMuted.copy(alpha = 0.8f),
+            )
+          }
+        }
+        val ratio = if (highOz != null && lowOz != null && curOz != null && (highOz - lowOz) > activeMetal.deltaThreshold) {
           ((curOz - lowOz) / (highOz - lowOz)).toFloat().coerceIn(0f, 1f)
         } else 0.5f
 
@@ -906,17 +915,27 @@ fun DailyPerformanceCard(
               .background(Brush.horizontalGradient(listOf(TrendDown, palette.accent, TrendUp))),
           )
         }
-        Text(
-          text = "أعلى: ${if (highOz != null) "$${MarketTimeUtils.formatNumber(highOz, 2)}" else "—"}",
-          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-          color = palette.textMuted,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+          Text(
+            text = "أعلى: ${if (highOz != null) "$${MarketTimeUtils.formatNumber(highOz, rangeDec)}" else "—"}",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+            color = palette.textMuted,
+          )
+          if (highOz != null && validFx != null) {
+            Text(
+              text = "${MarketTimeUtils.formatNumber(highOz * validFx, 0)} د.ع",
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+              color = palette.textMuted.copy(alpha = 0.8f),
+            )
+          }
+        }
       }
     }
 
     // Interactive Chart
     PriceChartSection(
       metal = activeMetal,
+      fxRate = validFx,
       series = metalState.series,
       intradaySeries = metalState.intradaySeries,
       intradayHistorySource = metalState.intradayHistorySource,
@@ -963,38 +982,86 @@ private fun SessionTimeMiniBox(
 }
 
 @Composable
-private fun KpiTile(
-  label: String,
-  value: String,
-  valueColor: Color,
+private fun OunceDiffTile(
+  title: String,
+  refTitle: String,
+  side: OunceComparisonSideUi,
   modifier: Modifier = Modifier,
-  bgColor: Color = LocalCalcPalette.current.cardInner,
-  borderColor: Color = LocalCalcPalette.current.border.copy(alpha = 0.75f),
 ) {
   val palette = LocalCalcPalette.current
+  val bg = when {
+    side.trendSign > 0 -> TrendUpBg
+    side.trendSign < 0 -> TrendDownBg
+    else -> palette.cardInner.copy(alpha = 0.78f)
+  }
+  val bd = when {
+    side.trendSign > 0 -> TrendUpBorder
+    side.trendSign < 0 -> TrendDownBorder
+    else -> palette.border.copy(alpha = 0.75f)
+  }
+  val fg = when {
+    side.trendSign > 0 -> TrendUp
+    side.trendSign < 0 -> TrendDown
+    else -> palette.textMuted
+  }
+
   Column(
     modifier = modifier
       .clip(RoundedCornerShape(10.dp))
-      .background(bgColor.copy(alpha = 0.75f))
-      .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-      .padding(horizontal = 6.dp, vertical = 8.dp),
+      .background(bg)
+      .border(1.dp, bd, RoundedCornerShape(10.dp))
+      .padding(horizontal = 8.dp, vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+    verticalArrangement = Arrangement.spacedBy(3.dp),
   ) {
     Text(
-      text = label,
+      text = title,
+      style = MaterialTheme.typography.labelSmall,
+      color = palette.textPrimary,
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center,
+    )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Text(
+        text = "${side.diffUsdText}${if (side.diffPctText.isNotEmpty()) " (${side.diffPctText})" else ""}",
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+        color = fg,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+      )
+      if (side.diffIqdText.isNotEmpty()) {
+        Text(
+          text = side.diffIqdText,
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
+          color = fg,
+          fontWeight = FontWeight.SemiBold,
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+    HorizontalDivider(color = palette.border.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 2.dp))
+    Text(
+      text = refTitle,
       style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
       color = palette.textMuted,
       textAlign = TextAlign.Center,
     )
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
       Text(
-        text = value,
-        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-        color = valueColor,
-        fontWeight = FontWeight.Bold,
+        text = side.refUsdText,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+        color = palette.textPrimary,
+        fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
       )
+      if (side.refIqdText.isNotEmpty()) {
+        Text(
+          text = side.refIqdText,
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+          color = palette.textMuted,
+          textAlign = TextAlign.Center,
+        )
+      }
     }
   }
 }

@@ -95,6 +95,20 @@ fun GoldSilverCalculatorScreen(
     }
   }
 
+  LaunchedEffect(copiedFeedback) {
+    if (copiedFeedback) {
+      delay(1800L)
+      copiedFeedback = false
+    }
+  }
+
+  LaunchedEffect(savedFeedback) {
+    if (savedFeedback) {
+      delay(1800L)
+      savedFeedback = false
+    }
+  }
+
   val goldOz = remember(appState.gold.ozInput) { MarketTimeUtils.parsePositive(appState.gold.ozInput) }
   val silverOz = remember(appState.silver.ozInput) { MarketTimeUtils.parsePositive(appState.silver.ozInput) }
   val fxRate = remember(appState.fxInput) { MarketTimeUtils.parsePositive(appState.fxInput) }
@@ -219,20 +233,12 @@ fun GoldSilverCalculatorScreen(
               if (summary.isNotEmpty()) {
                 copyToClipboard(summary)
                 copiedFeedback = true
-                scope.launch {
-                  delay(1800L)
-                  copiedFeedback = false
-                }
               }
             }
 
             val onSaveValuationClick = {
               if (viewModel.saveCurrentValuation(pieceBreakdown)) {
                 savedFeedback = true
-                scope.launch {
-                  delay(1800L)
-                  savedFeedback = false
-                }
               }
             }
 
@@ -314,6 +320,7 @@ fun GoldSilverCalculatorScreen(
                   IngotOunceInputCard(
                     metal = activeMetal,
                     ozInput = metalState.ozInput,
+                    fxRate = fxRate,
                     autoSync = appState.autoSync,
                     isOnline = uiState.isOnline,
                     pollSec = appState.pollSec,
@@ -325,6 +332,7 @@ fun GoldSilverCalculatorScreen(
                     fxSource = appState.fxSource,
                     fxAuto = appState.fxAuto,
                     fxRateParsed = fxRate,
+                    fxApiRate = appState.fxApiRate,
                     onFxSourceChange = viewModel::onFxSourceChange,
                     onToggleFxAuto = viewModel::toggleFxAuto,
                     onFxInputChange = viewModel::onFxInputChange,
@@ -451,6 +459,7 @@ fun GoldSilverCalculatorScreen(
                 IngotOunceInputCard(
                   metal = activeMetal,
                   ozInput = metalState.ozInput,
+                  fxRate = fxRate,
                   autoSync = appState.autoSync,
                   isOnline = uiState.isOnline,
                   pollSec = appState.pollSec,
@@ -462,6 +471,7 @@ fun GoldSilverCalculatorScreen(
                   fxSource = appState.fxSource,
                   fxAuto = appState.fxAuto,
                   fxRateParsed = fxRate,
+                  fxApiRate = appState.fxApiRate,
                   onFxSourceChange = viewModel::onFxSourceChange,
                   onToggleFxAuto = viewModel::toggleFxAuto,
                   onFxInputChange = viewModel::onFxInputChange,

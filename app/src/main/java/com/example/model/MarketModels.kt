@@ -330,6 +330,22 @@ data class GramComparisonUi(
   val trendSign: Int,
 )
 
+data class OunceComparisonSideUi(
+  val refUsdText: String = "—",
+  val refIqdText: String = "",
+  val diffUsdText: String = "—",
+  val diffPctText: String = "",
+  val diffIqdText: String = "",
+  val trendSign: Int = 0,
+)
+
+data class OuncePerformanceUi(
+  val curUsdText: String = "—",
+  val curIqdText: String = "",
+  val vsOpen: OunceComparisonSideUi = OunceComparisonSideUi(),
+  val vsPrevClose: OunceComparisonSideUi = OunceComparisonSideUi(),
+)
+
 data class PieceBreakdownUi(
   val preUsdText: String = "—",
   val preIqdText: String = "",

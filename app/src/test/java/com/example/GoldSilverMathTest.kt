@@ -707,4 +707,263 @@ class GoldSilverMathTest {
     assertEquals(2641.0, merged.lowOz!!, 0.01)
     assertEquals("2640.50", merged.prevCloseOzInput)
   }
+
+  @Test
+  fun mergeIntradayHistory_preservesFridayCloseAcrossWeekendIntoMondayAndSilverDecimals() {
+    val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    utcCal.clear()
+    // Friday 2026-12-04 21:55 UTC (market close before 48h weekend)
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 4, 21, 55, 0)
+    val friCloseMs = utcCal.timeInMillis
+    // Monday 2026-12-07 06:00 UTC (>56 hours later!)
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 7, 6, 0, 0)
+    val monMorningMs = utcCal.timeInMillis
+    val monOpenMs = friCloseMs + 48L * 3_600_000L + 5L * 60_000L // Sunday 22:00 UTC
+
+    val stepMs = 5L * 60_000L
+    val bars = mutableListOf<PricePoint>()
+    for (i in 10 downTo 1) {
+      bars.add(PricePoint(31.100 + (10 - i) * 0.012, friCloseMs - i * stepMs))
+    }
+    bars.add(PricePoint(31.235, friCloseMs))
+    for (i in 0..96) {
+      val price = if (i == 0) 31.310 else 31.320 + (i % 8) * 0.004
+      bars.add(PricePoint(price, monOpenMs + i * stepMs))
+    }
+
+    val merged = GoldSilverMath.mergeIntradayHistory(
+      ms = MetalState(ozInput = "31.34", prevCloseAuto = true),
+      history = WeeklyChartHistory(
+        points = bars,
+        openPriceUsd = bars.first().priceUsd,
+        source = "yahoo:XAGUSD=X",
+        isFuturesBasis = false,
+      ),
+      liveSpotPrice = 31.345,
+      nowMs = monMorningMs,
+    )
+
+    assertEquals("2026-12-07", merged.dayKey)
+    assertEquals(31.310, merged.openOz!!, 0.001)
+    assertTrue(merged.intradaySeries.any { kotlin.math.abs(it.priceUsd - 31.235) < 0.0005 })
+    assertEquals("31.24", merged.prevCloseOzInput)
+    assertEquals(31.24, GoldSilverMath.effectivePrevCloseOz(merged)!!, 0.001)
+  }
+
+  @Test
+  fun computePiece_allWeightUnitsCalculateExactUsdAndIqd() {
+    val fx = 1600.0
+    val ozPrice = TROY_OUNCE_GRAMS * 100.0 // $100.00 per pure gram
+
+    // 1. GRAM (10g pure) -> $1,000.00 / 1,600,000 IQD
+    val gramRes = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      MetalState(ozInput = ozPrice.toString(), wtInput = "10", weightUnit = WeightUnit.GRAM, gradeVal = "24"),
+      fx,
+    )
+    assertEquals("1,000.00", gramRes.totalUsdText)
+    assertEquals("1,600,000 دينار عراقي", gramRes.totalIqdText)
+
+    // 2. TROY_OZ (2 oz 24k) -> $6,220.70 / 9,953,113 IQD
+    val ozRes = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      MetalState(ozInput = ozPrice.toString(), wtInput = "2", weightUnit = WeightUnit.TROY_OZ, gradeVal = "24"),
+      fx,
+    )
+    assertEquals("6,220.70", ozRes.totalUsdText)
+    assertEquals("9,953,113 دينار عراقي", ozRes.totalIqdText)
+
+    // 3. MITHQAL (1 mithqal = 5g 24k) -> $500.00 / 800,000 IQD
+    val mithqalRes = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      MetalState(ozInput = ozPrice.toString(), wtInput = "1", weightUnit = WeightUnit.MITHQAL, gradeVal = "24"),
+      fx,
+    )
+    assertEquals("500.00", mithqalRes.totalUsdText)
+    assertEquals("800,000 دينار عراقي", mithqalRes.totalIqdText)
+
+    // 4. TOLA (1 tola = 11.6638038g 24k) -> $1,166.38 / 1,866,209 IQD
+    val tolaRes = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      MetalState(ozInput = ozPrice.toString(), wtInput = "1", weightUnit = WeightUnit.TOLA, gradeVal = "24"),
+      fx,
+    )
+    assertEquals("1,166.38", tolaRes.totalUsdText)
+    assertEquals("1,866,209 دينار عراقي", tolaRes.totalIqdText)
+
+    // 5. KILOGRAM (0.5 kg = 500g 24k) -> $50,000.00 / 80,000,000 IQD
+    val kgRes = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      MetalState(ozInput = ozPrice.toString(), wtInput = "0.5", weightUnit = WeightUnit.KILOGRAM, gradeVal = "24"),
+      fx,
+    )
+    assertEquals("50,000.00", kgRes.totalUsdText)
+    assertEquals("80,000,000 دينار عراقي", kgRes.totalIqdText)
+  }
+
+  @Test
+  fun computeOuncePerformance_calculatesOpenAndPrevCloseDiffsInUsdAndIqd() {
+    val fx = 1671.0
+    val goldState = MetalState(
+      ozInput = "2660.00",
+      openOz = 2640.00,
+      prevCloseOzInput = "2650.00",
+      prevCloseAuto = false,
+    )
+    val goldPerf = GoldSilverMath.computeOuncePerformance(MetalType.GOLD, goldState, fx)
+    assertEquals("$2,660.00", goldPerf.curUsdText)
+    assertEquals("4,444,860 د.ع", goldPerf.curIqdText)
+    assertEquals(1, goldPerf.vsOpen.trendSign)
+    assertEquals("▲ +$20.00", goldPerf.vsOpen.diffUsdText)
+    assertEquals("+33,420 د.ع", goldPerf.vsOpen.diffIqdText)
+    assertEquals("$2,640.00", goldPerf.vsOpen.refUsdText)
+    assertEquals(1, goldPerf.vsPrevClose.trendSign)
+    assertEquals("▲ +$10.00", goldPerf.vsPrevClose.diffUsdText)
+    assertEquals("+16,710 د.ع", goldPerf.vsPrevClose.diffIqdText)
+
+    // Silver sub-cent mixed directions: down vs open, up vs prevClose
+    val silverState = MetalState(
+      ozInput = "31.425",
+      openOz = 31.500,
+      prevCloseOzInput = "31.200",
+      prevCloseAuto = false,
+    )
+    val silverPerf = GoldSilverMath.computeOuncePerformance(MetalType.SILVER, silverState, 1500.0)
+    assertEquals("$31.425", silverPerf.curUsdText)
+    assertEquals(-1, silverPerf.vsOpen.trendSign)
+    assertEquals("▼ -$0.075", silverPerf.vsOpen.diffUsdText)
+    assertEquals("-112 د.ع", silverPerf.vsOpen.diffIqdText)
+    assertEquals(1, silverPerf.vsPrevClose.trendSign)
+    assertEquals("▲ +$0.225", silverPerf.vsPrevClose.diffUsdText)
+    assertEquals("+338 د.ع", silverPerf.vsPrevClose.diffIqdText)
+
+    // Invalid fxRate (0.0) is safely ignored without division/Infinity issues
+    val noFxPerf = GoldSilverMath.computeOuncePerformance(MetalType.GOLD, goldState, 0.0)
+    assertEquals("", noFxPerf.curIqdText)
+    assertEquals("", noFxPerf.vsOpen.diffIqdText)
+  }
+
+  @Test
+  fun computeGramTable_and_reverseBudget_handleComplexTaxAndMakingFees() {
+    val fx = 1600.0
+    val ozPrice = TROY_OUNCE_GRAMS * 100.0 // $100/g 24k
+    val ms = MetalState(
+      ozInput = ozPrice.toString(),
+      prevCloseOzInput = (TROY_OUNCE_GRAMS * 90.0).toString(),
+      prevCloseAuto = false,
+      gradeVal = "21", // $87.50/g raw
+      makingFeeInput = "8000", // 5.00 USD/g
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.IQD,
+      taxInput = "5", // 5%
+      budgetInput = "1000", // $1000 budget
+      budgetCurrency = MakingCurrency.USD,
+    )
+
+    val rows = GoldSilverMath.computeGramTable(MetalType.GOLD, ms, fx)
+    val k21 = rows.first { it.grade.value == "21" }
+    assertEquals("87.50", k21.usdPerGramText)
+    assertEquals("140,000", k21.iqdPerGramText)
+    assertEquals("+$8.75", k21.usdDeltaText)
+    assertEquals("+14,000", k21.iqdDeltaText)
+
+    // Reverse budget: $1000 / 1.05 = $952.38095 before tax; effective $/g = 87.5 + 5 = 92.5 -> 10.296 g
+    val rev = GoldSilverMath.computeReverseBudget(MetalType.GOLD, ms, fx)
+    assertTrue(rev.isValid)
+    assertEquals("10.30 غ", rev.gramsText)
+    assertEquals("2.06 مثقال", rev.mithqalText)
+    assertEquals("يعادل 1,600,000 د.ع", rev.budgetUsdEquivalentText)
+  }
+
+  @Test
+  fun recordPricePoint_preservesSilverThreeDecimalsAcrossLiveIntradayAndWeeklySeries() {
+    val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    utcCal.clear()
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 8, 12, 0, 0)
+    val t0 = utcCal.timeInMillis
+
+    var ms = GoldSilverMath.recordPricePoint(MetalState(), price = 31.234, nowMs = t0)
+    assertEquals(31.234, ms.series.last().priceUsd, 0.0001)
+    assertEquals(31.234, ms.intradaySeries.last().priceUsd, 0.0001)
+    assertEquals(31.234, ms.weeklySeries.last().priceUsd, 0.0001)
+
+    // Small 0.002 Silver tick >60s later is preserved with 3 decimals across all three series
+    ms = GoldSilverMath.recordPricePoint(ms, price = 31.236, nowMs = t0 + 65_000L)
+    assertEquals(2, ms.series.size)
+    assertEquals(31.236, ms.series.last().priceUsd, 0.0001)
+    assertEquals(2, ms.intradaySeries.size)
+    assertEquals(31.236, ms.intradaySeries.last().priceUsd, 0.0001)
+    assertEquals(2, ms.weeklySeries.size)
+    assertEquals(31.236, ms.weeklySeries.last().priceUsd, 0.0001)
+  }
+
+  @Test
+  fun marketTimeUtils_handlesZeroDecimalsAndLargeExponentsWithoutLongSaturation() {
+    assertEquals("1500", MarketTimeUtils.formatCleanDecimal(1500.0, 0))
+    val huge = MarketTimeUtils.formatCleanDecimal(1e20, 2)
+    assertFalse(huge.contains(Long.MAX_VALUE.toString()))
+    assertEquals("—", MarketTimeUtils.formatNumber(Double.NaN, 2))
+    assertEquals("—", MarketTimeUtils.formatNumber(Double.POSITIVE_INFINITY, 2))
+  }
+
+  @Test
+  fun computePiece_hidesTaxDetailWhenIqdMakingFeeLacksFxRate() {
+    val ms = MetalState(
+      ozInput = "2650.00",
+      wtInput = "10",
+      gradeVal = "21",
+      makingFeeInput = "15000",
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.IQD,
+      taxInput = "10",
+    )
+    val res = GoldSilverMath.computePiece(MetalType.GOLD, ms, fxRate = null)
+    assertEquals("بحاجة لسعر الصرف", res.postUsdText)
+    assertEquals("—", res.totalUsdText)
+    assertEquals(null, res.taxDetailLabel)
+    assertEquals(null, res.taxDetailText)
+  }
+
+  @Test
+  fun resolveChartBaselines_dayRollingFallbackUsesTodayOpenInsteadOfYesterday() {
+    val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    utcCal.clear()
+    // Yesterday 2026-12-07 15:00 UTC
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 7, 15, 0, 0)
+    val yesterdayMs = utcCal.timeInMillis
+    // Early in new session 2026-12-08 (2026-12-07 22:10 UTC) with only 2 bars today
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 7, 22, 10, 0)
+    val todayOpenMs = utcCal.timeInMillis
+
+    val intraday = listOf(
+      PricePoint(2610.0, yesterdayMs),
+      PricePoint(2615.0, yesterdayMs + 3_600_000L),
+      PricePoint(2620.0, yesterdayMs + 6L * 3_600_000L),
+      PricePoint(2632.0, todayOpenMs),
+      PricePoint(2634.0, todayOpenMs + 300_000L),
+    )
+
+    val dayPts = GoldSilverMath.selectChartPoints(
+      timeframe = ChartTimeframe.DAY,
+      liveSeries = emptyList(),
+      intradaySeries = intraday,
+      weeklySeries = emptyList(),
+      currentPrice = 2634.0,
+      fallbackOpenPrice = 2632.0,
+      nowMs = todayOpenMs + 300_000L,
+    )
+    val baselines = GoldSilverMath.resolveChartBaselines(
+      timeframe = ChartTimeframe.DAY,
+      filteredPoints = dayPts,
+      intradaySeries = intraday,
+      weeklySeries = emptyList(),
+      openPrice = 2632.0,
+      weeklyOpenPrice = null,
+      weeklyPrevClosePrice = null,
+      prevClosePrice = 2620.0,
+      prevCloseAuto = true,
+    )
+    assertEquals(2632.0, baselines.sessionOpen!!, 0.01)
+    assertEquals(2620.0, baselines.sessionClose!!, 0.01)
+  }
 }

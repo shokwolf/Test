@@ -57,17 +57,43 @@ object MarketTimeUtils {
     return if (n.isFinite() && n >= 0.0) n else null
   }
 
+  private val numFormatters = Array(5) { decimals ->
+    val pattern = if (decimals <= 0) "#,##0" else "#,##0." + "0".repeat(decimals)
+    ThreadLocal.withInitial { DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)) }
+  }
+  private val clockSecFmt = ThreadLocal.withInitial {
+    SimpleDateFormat("hh:mm:ss a", arabicIraqLocale).apply { timeZone = baghdadTz }
+  }
+  private val clockMinFmt = ThreadLocal.withInitial {
+    SimpleDateFormat("hh:mm a", arabicIraqLocale).apply { timeZone = baghdadTz }
+  }
+  private val dayClockFmt = ThreadLocal.withInitial {
+    SimpleDateFormat("EEE hh:mm a", arabicIraqLocale).apply { timeZone = baghdadTz }
+  }
+  private val dateDdMmYyyyFmt = ThreadLocal.withInitial {
+    SimpleDateFormat("dd/MM/yyyy", Locale.US).apply { timeZone = baghdadTz }
+  }
+
   fun roundTo(value: Double, decimals: Int = 2): Double {
     if (!value.isFinite()) return value
-    val factor = 10.0.pow(decimals)
-    return round(value * factor) / factor
+    val safeDec = decimals.coerceIn(0, 12)
+    val factor = 10.0.pow(safeDec)
+    val scaled = value * factor
+    if (!scaled.isFinite()) return value
+    return round(scaled) / factor
   }
 
   fun formatNumber(value: Double?, decimals: Int = 2): String {
     if (value == null || !value.isFinite()) return "—"
-    val rounded = roundTo(value, decimals)
-    val pattern = if (decimals <= 0) "#,##0" else "#,##0." + "0".repeat(decimals)
-    val df = DecimalFormat(pattern, DecimalFormatSymbols(Locale.US))
+    val clamped = decimals.coerceIn(0, 12)
+    val rounded = roundTo(value, clamped)
+    if (!rounded.isFinite()) return "—"
+    val df = if (clamped < numFormatters.size) {
+      numFormatters[clamped].get()!!
+    } else {
+      val pattern = if (clamped <= 0) "#,##0" else "#,##0." + "0".repeat(clamped)
+      DecimalFormat(pattern, DecimalFormatSymbols(Locale.US))
+    }
     return df.format(rounded)
   }
 
@@ -87,17 +113,23 @@ object MarketTimeUtils {
   }
 
   fun formatCleanDecimal(value: Double, maxDecimals: Int = 2): String {
-    val rounded = roundTo(value, maxDecimals)
-    return if (rounded % 1.0 == 0.0) {
+    if (!value.isFinite()) return ""
+    val safeDec = maxDecimals.coerceIn(0, 12)
+    val rounded = roundTo(value, safeDec)
+    if (!rounded.isFinite()) return ""
+    return if (rounded % 1.0 == 0.0 && kotlin.math.abs(rounded) < 9e15) {
       rounded.toLong().toString()
     } else {
-      val raw = String.format(Locale.US, "%.${maxDecimals}f", rounded)
-      raw.trimEnd('0').trimEnd('.')
+      val raw = String.format(Locale.US, "%.${safeDec}f", rounded)
+      if (raw.contains('.')) raw.trimEnd('0').trimEnd('.') else raw
     }
   }
 
   fun formatFixedInput(value: Double, decimals: Int = 2): String {
-    return String.format(Locale.US, "%.${decimals}f", roundTo(value, decimals))
+    if (!value.isFinite()) return ""
+    val safeDec = decimals.coerceIn(0, 12)
+    val rounded = roundTo(value, safeDec)
+    return if (rounded.isFinite()) String.format(Locale.US, "%.${safeDec}f", rounded) else ""
   }
 
   /**
@@ -138,23 +170,19 @@ object MarketTimeUtils {
   }
 
   fun formatIraqClock(timeMs: Long, includeSeconds: Boolean = false): String {
-    val pattern = if (includeSeconds) "hh:mm:ss a" else "hh:mm a"
-    val sdf = SimpleDateFormat(pattern, arabicIraqLocale)
-    sdf.timeZone = baghdadTz
+    val sdf = (if (includeSeconds) clockSecFmt else clockMinFmt).get()!!
     return sdf.format(Date(timeMs))
   }
 
   fun formatIraqDayAndClock(timeMs: Long): String {
-    val sdf = SimpleDateFormat("EEE hh:mm a", arabicIraqLocale)
-    sdf.timeZone = baghdadTz
-    return sdf.format(Date(timeMs))
+    return dayClockFmt.get()!!.format(Date(timeMs))
   }
 
   fun formatIraqTimestamp(nowMs: Long = System.currentTimeMillis()): String {
-    val clock = formatIraqClock(nowMs, includeSeconds = true)
-    val dateFmt = SimpleDateFormat("dd/MM/yyyy", Locale.US)
-    dateFmt.timeZone = baghdadTz
-    return "$clock — ${dateFmt.format(Date(nowMs))}"
+    val d = Date(nowMs)
+    val clock = clockSecFmt.get()!!.format(d)
+    val dateStr = dateDdMmYyyyFmt.get()!!.format(d)
+    return "$clock — $dateStr"
   }
 
   /**

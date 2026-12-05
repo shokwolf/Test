@@ -100,6 +100,7 @@ import com.example.ui.theme.TrendUpBg
 fun IngotOunceInputCard(
   metal: MetalType,
   ozInput: String,
+  fxRate: Double? = null,
   autoSync: Boolean,
   isOnline: Boolean,
   pollSec: Int,
@@ -107,6 +108,11 @@ fun IngotOunceInputCard(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalCalcPalette.current
+  val parsedOz = MarketTimeUtils.parsePositive(ozInput)
+  val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
+  val ozIqdText = if (parsedOz != null && validFx != null) {
+    "${MarketTimeUtils.formatNumber(parsedOz * validFx, 0)} د.ع"
+  } else null
   val stampText = if (metal == MetalType.GOLD) "AU 999.9 FINE GOLD" else "AG 999.9 FINE SILVER"
   val badgeText = when {
     !isOnline && ozInput.isNotBlank() -> "من الكاش"
@@ -242,6 +248,27 @@ fun IngotOunceInputCard(
               },
             )
           }
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(Color.Black.copy(alpha = 0.14f))
+              .padding(horizontal = 12.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = ozIqdText ?: "أدخل سعر الصرف للعرض بالدينار",
+              style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+              color = palette.ingotInk.copy(alpha = if (ozIqdText != null) 0.92f else 0.55f),
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "الأونصة بالدينار",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.ingotInk.copy(alpha = 0.72f),
+            )
+          }
         }
       }
     }
@@ -255,6 +282,7 @@ fun ExchangeRateCard(
   fxSource: FxSource,
   fxAuto: Boolean,
   fxRateParsed: Double?,
+  fxApiRate: String = "",
   onFxSourceChange: (FxSource) -> Unit,
   onToggleFxAuto: () -> Unit,
   onFxInputChange: (String) -> Unit,
@@ -448,12 +476,20 @@ fun ExchangeRateCard(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = fxSource.note,
-        style = MaterialTheme.typography.labelSmall,
-        color = palette.textMuted,
-        modifier = Modifier.weight(1f),
-      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = fxSource.note,
+          style = MaterialTheme.typography.labelSmall,
+          color = palette.textMuted,
+        )
+        if (fxSource == FxSource.FX_API) {
+          Text(
+            text = if (fxApiRate.isNotBlank()) "آخر مؤشر عالمي مجلوب: $fxApiRate د.ع" else "جارٍ جلب مؤشر USD/IQD العالمي...",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.accent,
+          )
+        }
+      }
       Spacer(Modifier.width(8.dp))
       CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
@@ -607,13 +643,15 @@ fun GramRatesTableCard(
                 .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
                 .background(if (isHot || isSelected) palette.accent else Color.Transparent)
                 .border(1.dp, palette.accent, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
-                .padding(horizontal = 10.dp, vertical = 3.dp),
+                .padding(horizontal = 7.dp, vertical = 3.dp),
             ) {
               Text(
                 text = row.grade.label,
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
                 color = if (isHot || isSelected) palette.ingotInk else palette.accent,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
               )
             }
           }
