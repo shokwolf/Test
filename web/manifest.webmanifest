@@ -1,0 +1,27 @@
+{
+  "name": "حاسبة الذهب والفضة",
+  "short_name": "الذهب والفضة",
+  "description": "حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي والعمل بدون إنترنت",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0E2627",
+  "theme_color": "#0E2627",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

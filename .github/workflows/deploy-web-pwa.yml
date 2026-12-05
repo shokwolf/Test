@@ -1,0 +1,54 @@
+name: Deploy Web PWA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "web/**"
+      - ".github/workflows/deploy-web-pwa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy PWA to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Package static PWA bundle
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -r web/. _site/
+          if [ -f app/src/main/res/drawable/ic_launcher_art.png ]; then
+            cp app/src/main/res/drawable/ic_launcher_art.png _site/icon-512.png
+          fi
+          ls -la _site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
