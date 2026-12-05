@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -336,29 +337,32 @@ fun PriceChartSection(
     }
 
     // Canvas Chart (LTR coordinate space)
+    val latestFilteredPoints by rememberUpdatedState(filteredPoints)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
       BoxWithConstraints(
         modifier = Modifier
           .fillMaxWidth()
           .height(152.dp)
           .testTag("price_chart_canvas")
-          .pointerInput(filteredPoints) {
+          .pointerInput(Unit) {
             detectTapGestures { offset ->
-              if (filteredPoints.isNotEmpty() && size.width > 0) {
+              val pts = latestFilteredPoints
+              if (pts.isNotEmpty() && size.width > 0) {
                 val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                val tappedIdx = (ratio * (filteredPoints.size - 1)).roundToInt()
+                val tappedIdx = (ratio * (pts.size - 1)).roundToInt()
                 hoveredIndex = if (hoveredIndex == tappedIdx) null else tappedIdx
               }
             }
           }
-          .pointerInput(filteredPoints) {
+          .pointerInput(Unit) {
             detectHorizontalDragGestures(
               onDragEnd = { hoveredIndex = null },
               onDragCancel = { hoveredIndex = null },
               onHorizontalDrag = { change, _ ->
-                if (filteredPoints.isNotEmpty() && size.width > 0) {
+                val pts = latestFilteredPoints
+                if (pts.isNotEmpty() && size.width > 0) {
                   val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                  hoveredIndex = (ratio * (filteredPoints.size - 1)).roundToInt()
+                  hoveredIndex = (ratio * (pts.size - 1)).roundToInt()
                 }
               },
             )

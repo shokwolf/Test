@@ -850,6 +850,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onLifecycleResume() {
+    if (!_uiState.value.isInitialized) return
     val onlineNow = repository.isCurrentlyOnline()
     _uiState.update { current ->
       val cache = current.cachedSnapshot
@@ -882,6 +883,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onLifecyclePause() {
-    schedulePersist(immediate = true)
+    if (_uiState.value.isInitialized) {
+      schedulePersist(immediate = true)
+    }
   }
 }

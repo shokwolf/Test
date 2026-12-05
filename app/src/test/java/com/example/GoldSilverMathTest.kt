@@ -641,4 +641,70 @@ class GoldSilverMathTest {
     assertEquals(2612.0, weekBaselines.sessionOpen!!, 0.01)
     assertEquals(2598.60, weekBaselines.sessionClose!!, 0.01)
   }
+
+  @Test
+  fun computeReverseBudget_requiresFxWhenMakingFeeIsInIqd() {
+    val state = MetalState(
+      ozInput = "2650",
+      gradeVal = "21",
+      makingFeeInput = "15000",
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.IQD,
+      budgetInput = "500",
+      budgetCurrency = MakingCurrency.USD,
+    )
+    val res = GoldSilverMath.computeReverseBudget(MetalType.GOLD, state, fxRate = null)
+    assertTrue(res.needsFxWarning)
+    assertFalse(res.isValid)
+  }
+
+  @Test
+  fun mergeIntradayHistory_resetsStalePriorDayHighLowOnSessionRollover() {
+    val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    utcCal.clear()
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 2, 21, 55, 0)
+    val priorCloseMs = utcCal.timeInMillis
+    val newDayOpenMs = priorCloseMs + 5L * 60_000L
+    utcCal.set(2026, java.util.Calendar.DECEMBER, 3, 9, 0, 0)
+    val morningMs = utcCal.timeInMillis
+
+    val staleState = MetalState(
+      ozInput = "2640.00",
+      dayKey = "2026-12-02",
+      openOz = 2600.0,
+      highOz = 2999.0, // stale spike from yesterday must NOT leak into new day!
+      lowOz = 2100.0,
+      prevCloseOzInput = "2590.00",
+      prevCloseAuto = true,
+    )
+
+    val stepMs = 5L * 60_000L
+    val bars = listOf(
+      PricePoint(2635.0, priorCloseMs - 2 * stepMs),
+      PricePoint(2638.0, priorCloseMs - stepMs),
+      PricePoint(2640.5, priorCloseMs),
+      PricePoint(2641.0, newDayOpenMs),
+      PricePoint(2645.0, newDayOpenMs + stepMs),
+      PricePoint(2643.0, newDayOpenMs + 2 * stepMs),
+      PricePoint(2647.0, newDayOpenMs + 3 * stepMs),
+    )
+
+    val merged = GoldSilverMath.mergeIntradayHistory(
+      ms = staleState,
+      history = WeeklyChartHistory(
+        points = bars,
+        openPriceUsd = bars.first().priceUsd,
+        source = "yahoo:XAUUSD=X",
+        isFuturesBasis = false,
+      ),
+      liveSpotPrice = 2647.0,
+      nowMs = morningMs,
+    )
+
+    assertEquals("2026-12-03", merged.dayKey)
+    assertEquals(2641.0, merged.openOz!!, 0.01)
+    assertEquals(2647.0, merged.highOz!!, 0.01)
+    assertEquals(2641.0, merged.lowOz!!, 0.01)
+    assertEquals("2640.50", merged.prevCloseOzInput)
+  }
 }

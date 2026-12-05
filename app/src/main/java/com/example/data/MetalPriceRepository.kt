@@ -134,9 +134,11 @@ class MetalPriceRepository(private val context: Context) {
             val sp = prices.getJSONObject(0)
             val bid = sp.optDouble("bid", Double.NaN)
             val ask = sp.optDouble("ask", Double.NaN)
-            val mid = (bid + ask) / 2.0
-            if (isOk(mid)) {
-              return@withContext MetalQuote(priceUsd = mid, source = "swissquote")
+            if (bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
+              val mid = (bid + ask) / 2.0
+              if (isOk(mid)) {
+                return@withContext MetalQuote(priceUsd = mid, source = "swissquote")
+              }
             }
           }
         }

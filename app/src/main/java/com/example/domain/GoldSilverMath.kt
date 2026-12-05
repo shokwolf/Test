@@ -263,34 +263,53 @@ object GoldSilverMath {
 
     val finalSeries = if (combined.size > 460) combined.takeLast(460) else combined
     val latestDayKey = finalSeries.lastOrNull()?.let { MarketTimeUtils.getTradingSessionKey(it.timestampMs) }
-    val isWeekendOrSameDay = !MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen ||
+    val currentDayKey = MarketTimeUtils.getTradingSessionKey(nowMs)
+    val histIsCurrentSession = !MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen ||
       ms.dayKey.isEmpty() ||
-      ms.dayKey == latestDayKey
+      ms.dayKey == latestDayKey ||
+      latestDayKey == currentDayKey
 
+    var nextDayKey = ms.dayKey
     var nextOpen = ms.openOz
     var nextHigh = ms.highOz
     var nextLow = ms.lowOz
     var nextPrevCloseInput = ms.prevCloseOzInput
+    var nextLiveSeries = ms.series
 
-    if (latestDayKey != null && isWeekendOrSameDay) {
+    if (latestDayKey != null && histIsCurrentSession) {
+      val dayRolledOver = ms.dayKey.isNotEmpty() && ms.dayKey != latestDayKey
       val dayBars = finalSeries.filter { MarketTimeUtils.getTradingSessionKey(it.timestampMs) == latestDayKey }
       val priorDayClose = extractPriorDayClose(finalSeries, latestDayKey)
+
+      if (dayRolledOver && latestDayKey == currentDayKey) {
+        nextDayKey = latestDayKey
+        nextLiveSeries = emptyList()
+      } else if (ms.dayKey.isEmpty()) {
+        nextDayKey = latestDayKey
+      }
+
       if (dayBars.isNotEmpty()) {
         val dayHigh = dayBars.maxOf { it.priceUsd }
         val dayLow = dayBars.minOf { it.priceUsd }
         val dayOpen = dayBars.first().priceUsd
-        nextHigh = max(ms.highOz ?: dayHigh, dayHigh)
-        nextLow = min(ms.lowOz ?: dayLow, dayLow)
 
-        val firstLive = ms.series.firstOrNull()
-        val openWasMissingOrGuessed = nextOpen == null ||
-          ms.series.isEmpty() ||
-          ms.series.size <= 2 ||
-          (firstLive != null &&
-            abs(nextOpen - firstLive.priceUsd) < 0.01 &&
-            firstLive.timestampMs > dayBars.first().timestampMs + 30L * 60_000L)
-        if (openWasMissingOrGuessed) {
+        if (dayRolledOver || ms.dayKey.isEmpty()) {
+          nextHigh = dayHigh
+          nextLow = dayLow
           nextOpen = dayOpen
+        } else {
+          nextHigh = max(ms.highOz ?: dayHigh, dayHigh)
+          nextLow = min(ms.lowOz ?: dayLow, dayLow)
+          val firstLive = ms.series.firstOrNull()
+          val openWasMissingOrGuessed = nextOpen == null ||
+            ms.series.isEmpty() ||
+            ms.series.size <= 2 ||
+            (firstLive != null &&
+              abs(nextOpen - firstLive.priceUsd) < 0.01 &&
+              firstLive.timestampMs > dayBars.first().timestampMs + 30L * 60_000L)
+          if (openWasMissingOrGuessed) {
+            nextOpen = dayOpen
+          }
         }
       }
 
@@ -298,7 +317,8 @@ object GoldSilverMath {
         val curPrev = MarketTimeUtils.parsePositive(nextPrevCloseInput)
         val oldOpen = ms.openOz
         val firstLivePrice = ms.series.firstOrNull()?.priceUsd
-        val prevWasMissingOrCopiedFromOpen = curPrev == null ||
+        val prevWasMissingOrCopiedFromOpen = dayRolledOver ||
+          curPrev == null ||
           (oldOpen != null && abs(curPrev - oldOpen) < 0.01 && abs(priorDayClose - oldOpen) >= 0.01) ||
           (nextOpen != null && abs(curPrev - nextOpen) < 0.01 && abs(priorDayClose - nextOpen) >= 0.01) ||
           (firstLivePrice != null && abs(curPrev - firstLivePrice) < 0.01 && abs(priorDayClose - firstLivePrice) >= 0.01)
@@ -309,10 +329,12 @@ object GoldSilverMath {
     }
 
     return ms.copy(
+      dayKey = nextDayKey,
       openOz = nextOpen,
       highOz = nextHigh,
       lowOz = nextLow,
       prevCloseOzInput = nextPrevCloseInput,
+      series = nextLiveSeries,
       intradaySeries = finalSeries,
       intradayHistorySource = history.source,
       intradayHistorySyncedAtMs = nowMs,
@@ -894,7 +916,9 @@ object GoldSilverMath {
     val oz = MarketTimeUtils.parsePositive(ms.ozInput) ?: return com.example.model.ReverseBudgetResult()
     val budget = MarketTimeUtils.parsePositive(ms.budgetInput) ?: return com.example.model.ReverseBudgetResult()
 
-    if (ms.budgetCurrency == MakingCurrency.IQD && fxRate == null) {
+    val mkVal = MarketTimeUtils.parseNonNegative(ms.makingFeeInput) ?: 0.0
+    val needsFxForMaking = mkVal > 0.0 && ms.makingCurrency == MakingCurrency.IQD
+    if ((ms.budgetCurrency == MakingCurrency.IQD || needsFxForMaking) && fxRate == null) {
       return com.example.model.ReverseBudgetResult(needsFxWarning = true)
     }
 
@@ -905,7 +929,6 @@ object GoldSilverMath {
 
     val rawUsdPerGram = (oz / TROY_OUNCE_GRAMS) * grade.purity
     val taxMultiplier = 1.0 + ((MarketTimeUtils.parseNonNegative(ms.taxInput) ?: 0.0) / 100.0)
-    val mkVal = MarketTimeUtils.parseNonNegative(ms.makingFeeInput) ?: 0.0
 
     val mkPerGramUsd = if (mkVal > 0.0 && ms.makingType == MakingType.PER_GRAM) {
       if (ms.makingCurrency == MakingCurrency.USD) mkVal else (fxRate?.let { mkVal / it } ?: 0.0)

@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +81,7 @@ fun GoldSilverCalculatorScreen(
   val activeMetal = appState.activeMetal
   val metalState = if (activeMetal == MetalType.GOLD) appState.gold else appState.silver
 
-  var showSplash by remember { mutableStateOf(true) }
+  var showSplash by rememberSaveable { mutableStateOf(true) }
   var copiedFeedback by remember { mutableStateOf(false) }
   var savedFeedback by remember { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
