@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,9 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.GoldSilverMath
 import com.example.domain.MarketTimeUtils
 import com.example.model.ChartBaseline
 import com.example.model.ChartTimeframe
@@ -59,16 +66,25 @@ import com.example.ui.theme.TrendDown
 import com.example.ui.theme.TrendUp
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PriceChartSection(
   metal: MetalType,
   series: List<PricePoint>,
+  intradaySeries: List<PricePoint> = emptyList(),
+  intradayHistorySource: String = "",
+  weeklySeries: List<PricePoint> = emptyList(),
+  weeklyHistorySource: String = "",
+  isFetchingChartHistory: Boolean = false,
+  isOnline: Boolean = true,
   currentPrice: Double?,
   openPrice: Double?,
+  weeklyOpenPrice: Double? = null,
+  weeklyPrevClosePrice: Double? = null,
   prevClosePrice: Double?,
+  prevCloseAuto: Boolean = true,
   timeframe: ChartTimeframe,
   baseline: ChartBaseline,
   onSelectTimeframe: (ChartTimeframe) -> Unit,
@@ -76,51 +92,112 @@ fun PriceChartSection(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalCalcPalette.current
-  val nowMs = remember(series.lastOrNull()?.timestampMs, currentPrice) { System.currentTimeMillis() }
+  val isWeekly = timeframe == ChartTimeframe.WEEK
+  val isIntradayWindow = timeframe == ChartTimeframe.ONE_HOUR ||
+    timeframe == ChartTimeframe.FOUR_HOURS ||
+    timeframe == ChartTimeframe.DAY
 
-  val refPrice = remember(baseline, prevClosePrice, openPrice, series, currentPrice) {
-    when (baseline) {
-      ChartBaseline.PREV_CLOSE -> prevClosePrice ?: openPrice ?: series.firstOrNull()?.priceUsd ?: currentPrice
-      ChartBaseline.OPEN -> openPrice ?: prevClosePrice ?: series.firstOrNull()?.priceUsd ?: currentPrice
-    }
+  val relevantHistSeries = when {
+    isWeekly -> weeklySeries
+    isIntradayWindow -> intradaySeries
+    else -> series
   }
 
-  val secondaryRefPrice = remember(baseline, prevClosePrice, openPrice) {
-    when (baseline) {
-      ChartBaseline.OPEN -> prevClosePrice?.takeIf { openPrice == null || abs(it - openPrice) > 0.01 }
-      ChartBaseline.PREV_CLOSE -> openPrice?.takeIf { prevClosePrice == null || abs(it - prevClosePrice) > 0.01 }
-    }
+  val nowMs = remember(
+    series.lastOrNull()?.timestampMs,
+    intradaySeries.lastOrNull()?.timestampMs,
+    weeklySeries.lastOrNull()?.timestampMs,
+    currentPrice,
+    timeframe,
+  ) { System.currentTimeMillis() }
+
+  val filteredPoints = remember(
+    timeframe,
+    series,
+    intradaySeries,
+    weeklySeries,
+    currentPrice,
+    openPrice,
+    weeklyOpenPrice,
+    nowMs,
+  ) {
+    GoldSilverMath.selectChartPoints(
+      timeframe = timeframe,
+      liveSeries = series,
+      intradaySeries = intradaySeries,
+      weeklySeries = weeklySeries,
+      currentPrice = currentPrice,
+      fallbackOpenPrice = if (isWeekly) (weeklyOpenPrice ?: openPrice) else openPrice,
+      nowMs = nowMs,
+    )
   }
 
-  val filteredPoints = remember(series, timeframe, currentPrice, openPrice, refPrice) {
-    val sliced = when (timeframe) {
-      ChartTimeframe.LIVE -> series.takeLast(45)
-      ChartTimeframe.ONE_HOUR -> {
-        val cutoff = nowMs - 3_600_000L
-        val recent = series.filter { it.timestampMs >= cutoff }
-        if (recent.size >= 2) recent else series.takeLast(60)
-      }
-      ChartTimeframe.DAY -> series
-    }
-    when {
-      sliced.size >= 2 -> sliced
-      sliced.size == 1 -> {
-        val only = sliced[0]
-        val startVal = refPrice ?: openPrice ?: only.priceUsd
-        listOf(PricePoint(startVal, only.timestampMs - 1000L), only)
-      }
-      currentPrice != null && currentPrice.isFinite() -> {
-        val base = refPrice ?: openPrice ?: currentPrice
-        listOf(PricePoint(base, nowMs - 1000L), PricePoint(currentPrice, nowMs))
-      }
-      else -> emptyList()
-    }
+  val baselines = remember(
+    timeframe,
+    filteredPoints,
+    intradaySeries,
+    weeklySeries,
+    openPrice,
+    weeklyOpenPrice,
+    weeklyPrevClosePrice,
+    prevClosePrice,
+    prevCloseAuto,
+  ) {
+    GoldSilverMath.resolveChartBaselines(
+      timeframe = timeframe,
+      filteredPoints = filteredPoints,
+      intradaySeries = intradaySeries,
+      weeklySeries = weeklySeries,
+      openPrice = openPrice,
+      weeklyOpenPrice = weeklyOpenPrice,
+      weeklyPrevClosePrice = weeklyPrevClosePrice,
+      prevClosePrice = prevClosePrice,
+      prevCloseAuto = prevCloseAuto,
+    )
   }
 
-  val latestChartPrice = currentPrice ?: filteredPoints.lastOrNull()?.priceUsd
+  val openLinePrice = baselines.sessionOpen
+  val closeLinePrice = baselines.sessionClose
+  val isCloseSelected = baseline == ChartBaseline.PREV_CLOSE
+
+  val refPrice = if (isCloseSelected) {
+    closeLinePrice ?: openLinePrice ?: filteredPoints.firstOrNull()?.priceUsd ?: currentPrice
+  } else {
+    openLinePrice ?: closeLinePrice ?: filteredPoints.firstOrNull()?.priceUsd ?: currentPrice
+  }
+  val primaryIsClose = isCloseSelected && closeLinePrice != null
+  val primaryLabelText = if (primaryIsClose) baselines.closeLabel else baselines.openLabel
+  val primaryLineColor = if (primaryIsClose) palette.closeLine else palette.openLine
+
+  val secondaryRefPrice = if (primaryIsClose) {
+    openLinePrice?.takeIf { refPrice == null || abs(it - refPrice) > 0.01 }
+  } else {
+    closeLinePrice?.takeIf { refPrice == null || abs(it - refPrice) > 0.01 }
+  }
+  val secondaryIsClose = !primaryIsClose
+  val secondaryLabelText = if (secondaryIsClose) baselines.closeLabel else baselines.openLabel
+  val secondaryLineColor = if (secondaryIsClose) palette.closeLine else palette.openLine
+
+  val latestChartPrice = if (
+    timeframe != ChartTimeframe.LIVE &&
+    !MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen &&
+    filteredPoints.isNotEmpty()
+  ) {
+    filteredPoints.last().priceUsd
+  } else {
+    currentPrice ?: filteredPoints.lastOrNull()?.priceUsd
+  }
   val refDelta = if (latestChartPrice != null && refPrice != null) latestChartPrice - refPrice else 0.0
   val refDeltaPct = if (latestChartPrice != null && refPrice != null && refPrice > 0.0) (refDelta / refPrice) * 100.0 else 0.0
   val chartColor = if (refDelta < -0.005) TrendDown else TrendUp
+
+  val showDayInLabels = remember(isWeekly, filteredPoints, timeframe, nowMs) {
+    val spansMultipleDays = filteredPoints.size >= 2 &&
+      MarketTimeUtils.getTradingSessionKey(filteredPoints.first().timestampMs) !=
+      MarketTimeUtils.getTradingSessionKey(filteredPoints.last().timestampMs)
+    val closedHistory = timeframe != ChartTimeframe.LIVE && !MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
+    isWeekly || spansMultipleDays || closedHistory
+  }
 
   var hoveredIndex by remember(metal, timeframe, baseline) { mutableStateOf<Int?>(null) }
 
@@ -158,7 +235,7 @@ fun PriceChartSection(
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
           Text(
-            text = "${baseline.label}: $sign$${MarketTimeUtils.formatNumber(abs(refDelta), 2)} ($sign${MarketTimeUtils.formatNumber(abs(refDeltaPct), 2)}%)",
+            text = "$primaryLabelText: $sign$${MarketTimeUtils.formatNumber(abs(refDelta), 2)} ($sign${MarketTimeUtils.formatNumber(abs(refDeltaPct), 2)}%)",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
             color = deltaColor,
             fontWeight = FontWeight.Bold,
@@ -167,10 +244,10 @@ fun PriceChartSection(
       }
     }
 
-    Row(
+    FlowRow(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       SegmentedChipRow(
         items = ChartBaseline.entries,
@@ -195,6 +272,7 @@ fun PriceChartSection(
         .clip(RoundedCornerShape(8.dp))
         .background(palette.surface.copy(alpha = 0.8f))
         .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+        .clickable(enabled = inspectedIdx != null) { hoveredIndex = null }
         .padding(horizontal = 10.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
@@ -231,14 +309,17 @@ fun PriceChartSection(
             )
           }
         }
-        val tStr = MarketTimeUtils.formatIraqClock(inspectedPoint.timestampMs, includeSeconds = true)
+        val tStr = if (showDayInLabels) {
+          MarketTimeUtils.formatIraqDayAndClock(inspectedPoint.timestampMs)
+        } else {
+          MarketTimeUtils.formatIraqClock(inspectedPoint.timestampMs, includeSeconds = true)
+        }
         val prefix = if (inspectedIdx == null) "الأحدث: " else "نقطة: "
         Text(
           text = "$prefix$tStr (بغداد)",
           style = MaterialTheme.typography.labelSmall,
           color = palette.accentHighlight,
           fontWeight = FontWeight.SemiBold,
-          modifier = Modifier.clickable(enabled = inspectedIdx != null) { hoveredIndex = null },
         )
       } else {
         Text(
@@ -259,7 +340,7 @@ fun PriceChartSection(
       BoxWithConstraints(
         modifier = Modifier
           .fillMaxWidth()
-          .height(148.dp)
+          .height(152.dp)
           .testTag("price_chart_canvas")
           .pointerInput(filteredPoints) {
             detectTapGestures { offset ->
@@ -284,7 +365,22 @@ fun PriceChartSection(
           },
         contentAlignment = Alignment.Center,
       ) {
-        if (filteredPoints.isEmpty()) {
+        if (timeframe != ChartTimeframe.LIVE && isFetchingChartHistory && relevantHistSeries.size < 6) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            CircularProgressIndicator(
+              color = palette.accentHighlight,
+              strokeWidth = 2.5.dp,
+            )
+            Text(
+              text = if (isWeekly) "جارٍ تحميل حركة الأسبوع من البورصة..." else "جارٍ تحميل بيانات السوق للفترة...",
+              style = MaterialTheme.typography.bodySmall,
+              color = palette.textMuted,
+            )
+          }
+        } else if (filteredPoints.isEmpty()) {
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -302,22 +398,40 @@ fun PriceChartSection(
           }
         } else {
           val values = filteredPoints.map { it.priceUsd }
-          val minV = listOfNotNull(values.minOrNull(), refPrice, secondaryRefPrice).minOrNull() ?: 0.0
-          val maxV = listOfNotNull(values.maxOrNull(), refPrice, secondaryRefPrice).maxOrNull() ?: 0.0
+          val dataMin = values.minOrNull() ?: 0.0
+          val dataMax = values.maxOrNull() ?: 0.0
+          val dataMid = (dataMin + dataMax) / 2.0
+          val dataSpan = max(dataMax - dataMin, max(dataMax * 0.001, 0.1))
+
+          val includeSecondaryInBounds = secondaryRefPrice != null && (
+            (timeframe != ChartTimeframe.ONE_HOUR && timeframe != ChartTimeframe.FOUR_HOURS) ||
+              abs(secondaryRefPrice - dataMid) <= dataSpan * 2.5
+            )
+          val boundedSecondary = if (includeSecondaryInBounds) secondaryRefPrice else null
+
+          val minV = listOfNotNull(dataMin, refPrice, boundedSecondary).minOrNull() ?: 0.0
+          val maxV = listOfNotNull(dataMax, refPrice, boundedSecondary).maxOrNull() ?: 0.0
           val pad = max((maxV - minV) * 0.14, max(maxV * 0.0008, 0.05))
           val lo = minV - pad
           val hi = maxV + pad
           val range = (hi - lo).coerceAtLeast(0.01)
 
+          val density = LocalDensity.current
           val boxHeightPx = constraints.maxHeight.toFloat()
-          val topPadPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
-          val botPadPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
+          val topPadPx = with(density) { 10.dp.toPx() }
+          val botPadPx = with(density) { 10.dp.toPx() }
+          val pillHeightPx = with(density) { 20.dp.toPx() }
+          val pillEdgePadPx = with(density) { 4.dp.toPx() }
+          val pillGapPx = with(density) { 3.dp.toPx() }
+          val pillHorizontalOffsetPx = with(density) { 6.dp.toPx() }.roundToInt()
           val usableHPx = (boxHeightPx - topPadPx - botPadPx).coerceAtLeast(10f)
 
           fun normY(price: Double): Float {
             val norm = ((price - lo) / range).toFloat().coerceIn(0f, 1f)
             return topPadPx + (1f - norm) * usableHPx
           }
+
+          val visibleSecondaryPrice = secondaryRefPrice?.takeIf { it in lo..hi }
 
           Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -340,27 +454,30 @@ fun PriceChartSection(
               return topPad + (1f - norm) * usableH
             }
 
-            // Secondary subtle reference line (the other baseline: PrevClose if Open active, or Open if PrevClose active)
-            if (secondaryRefPrice != null) {
-              val secY = mapY(secondaryRefPrice).coerceIn(topPad, topPad + usableH)
+            val openDash = PathEffect.dashPathEffect(floatArrayOf(12f, 7f), 0f)
+            val closeDash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+
+            // Draw secondary reference linear path first (if in range)
+            if (visibleSecondaryPrice != null) {
+              val secY = mapY(visibleSecondaryPrice).coerceIn(topPad, topPad + usableH)
               drawLine(
-                color = palette.textMuted.copy(alpha = 0.34f),
+                color = secondaryLineColor.copy(alpha = 0.72f),
                 start = Offset(0f, secY),
                 end = Offset(w, secY),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 7f), 0f),
+                strokeWidth = 1.2.dp.toPx(),
+                pathEffect = if (secondaryIsClose) closeDash else openDash,
               )
             }
 
-            // Primary selected reference line (Open or Previous Close)
+            // Draw primary selected reference linear path (Session Open or Previous Close)
             if (refPrice != null) {
               val refY = mapY(refPrice).coerceIn(topPad, topPad + usableH)
               drawLine(
-                color = palette.accent.copy(alpha = 0.82f),
+                color = primaryLineColor.copy(alpha = 0.92f),
                 start = Offset(0f, refY),
                 end = Offset(w, refY),
-                strokeWidth = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                strokeWidth = 1.65.dp.toPx(),
+                pathEffect = if (primaryIsClose) closeDash else openDash,
               )
             }
 
@@ -419,24 +536,71 @@ fun PriceChartSection(
             }
           }
 
-          // Inline floating pill badge right on the Open / Prev-Close reference line
-          if (refPrice != null) {
-            val refYPx = normY(refPrice)
-            val badgeYPx = (refYPx - 24f).coerceIn(4f, (boxHeightPx - 36f).coerceAtLeast(4f))
+          val maxBadgeY = (boxHeightPx - pillHeightPx - pillEdgePadPx).coerceAtLeast(pillEdgePadPx)
+          val primaryRawY = refPrice?.let { normY(it) }
+          val secondaryRawY = visibleSecondaryPrice?.let { normY(it) }
+
+          var primaryBadgeY = primaryRawY?.let { (it - pillHeightPx / 2f).coerceIn(pillEdgePadPx, maxBadgeY) }
+          var secondaryBadgeY = secondaryRawY?.let { (it - pillHeightPx / 2f).coerceIn(pillEdgePadPx, maxBadgeY) }
+
+          if (primaryBadgeY != null && secondaryBadgeY != null && primaryRawY != null && secondaryRawY != null) {
+            val minStep = pillHeightPx + pillGapPx
+            if (abs(secondaryBadgeY - primaryBadgeY) < minStep) {
+              if (secondaryRawY <= primaryRawY) {
+                val above = primaryBadgeY - minStep
+                if (above >= pillEdgePadPx) {
+                  secondaryBadgeY = above
+                } else {
+                  secondaryBadgeY = pillEdgePadPx
+                  primaryBadgeY = (pillEdgePadPx + minStep).coerceAtMost(maxBadgeY)
+                }
+              } else {
+                val below = primaryBadgeY + minStep
+                if (below <= maxBadgeY) {
+                  secondaryBadgeY = below
+                } else {
+                  secondaryBadgeY = maxBadgeY
+                  primaryBadgeY = (maxBadgeY - minStep).coerceAtLeast(pillEdgePadPx)
+                }
+              }
+            }
+          }
+
+          if (visibleSecondaryPrice != null && secondaryBadgeY != null) {
             Box(
               modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset { IntOffset(-8, badgeYPx.roundToInt()) }
+                .offset { IntOffset(-pillHorizontalOffsetPx, secondaryBadgeY.roundToInt()) }
                 .clip(RoundedCornerShape(6.dp))
                 .background(palette.background.copy(alpha = 0.88f))
-                .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                .border(1.dp, secondaryLineColor.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("chart_secondary_ref_pill"),
+            ) {
+              Text(
+                text = "$secondaryLabelText $${MarketTimeUtils.formatNumber(visibleSecondaryPrice, 2)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 9.sp),
+                color = secondaryLineColor.copy(alpha = 0.92f),
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+
+          if (refPrice != null && primaryBadgeY != null) {
+            Box(
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset { IntOffset(-pillHorizontalOffsetPx, primaryBadgeY.roundToInt()) }
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.background.copy(alpha = 0.92f))
+                .border(1.2.dp, primaryLineColor.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
                 .testTag("chart_ref_pill"),
             ) {
               Text(
-                text = "${baseline.label} $${MarketTimeUtils.formatNumber(refPrice, 2)}",
+                text = "$primaryLabelText $${MarketTimeUtils.formatNumber(refPrice, 2)}",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 9.sp),
-                color = palette.accentHighlight,
+                color = primaryLineColor,
                 fontWeight = FontWeight.Bold,
               )
             }
@@ -473,34 +637,111 @@ fun PriceChartSection(
       }
     }
 
-    // Chart Footer Axis: Start Time | Open & PrevClose Reference | Latest Time
-    Row(
+    // Chart Footer Axis: Start/Latest Times + Color-coded Open/PrevClose Legend
+    val startLabel = filteredPoints.firstOrNull()?.let {
+      val formatted = if (showDayInLabels) MarketTimeUtils.formatIraqDayAndClock(it.timestampMs) else MarketTimeUtils.formatIraqClock(it.timestampMs, includeSeconds = false)
+      "البداية: $formatted"
+    } ?: "البداية: —"
+    val endLabel = filteredPoints.lastOrNull()?.let {
+      val formatted = if (showDayInLabels) MarketTimeUtils.formatIraqDayAndClock(it.timestampMs) else MarketTimeUtils.formatIraqClock(it.timestampMs, includeSeconds = false)
+      "الأحدث: $formatted"
+    } ?: "الأحدث: —"
+
+    Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(top = 2.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      val startLabel = filteredPoints.firstOrNull()?.let {
-        "البداية: ${MarketTimeUtils.formatIraqClock(it.timestampMs, includeSeconds = false)}"
-      } ?: "البداية: —"
-      val refLabel = buildString {
-        if (openPrice != null) append("فتح: $${MarketTimeUtils.formatNumber(openPrice, 2)}")
-        if (openPrice != null && prevClosePrice != null) append(" | ")
-        if (prevClosePrice != null) append("إغلاق: $${MarketTimeUtils.formatNumber(prevClosePrice, 2)}")
-        if (isEmpty()) append("المرجع: —")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(text = startLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textMuted)
+        Text(text = endLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textMuted)
       }
-      val endLabel = filteredPoints.lastOrNull()?.let {
-        "الأحدث: ${MarketTimeUtils.formatIraqClock(it.timestampMs, includeSeconds = false)}"
-      } ?: "الأحدث: —"
 
-      Text(text = startLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textMuted)
-      Text(text = refLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.accent)
-      Text(text = endLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textMuted)
+      if (openLinePrice != null || closeLinePrice != null) {
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+          if (openLinePrice != null) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(7.dp)
+                  .clip(CircleShape)
+                  .background(palette.openLine),
+              )
+              Text(
+                text = "${baselines.openLabel}: $${MarketTimeUtils.formatNumber(openLinePrice, 2)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
+                color = palette.openLine,
+                fontWeight = if (!isCloseSelected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+          if (closeLinePrice != null) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(7.dp)
+                  .clip(CircleShape)
+                  .background(palette.closeLine),
+              )
+              Text(
+                text = "${baselines.closeLabel}: $${MarketTimeUtils.formatNumber(closeLinePrice, 2)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
+                color = palette.closeLine,
+                fontWeight = if (isCloseSelected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+        }
+      }
+
+      if (timeframe != ChartTimeframe.LIVE) {
+        val activeSrc = if (isWeekly) weeklyHistorySource else intradayHistorySource
+        val historyNote = when {
+          relevantHistSeries.size >= 6 -> {
+            val granularity = if (isWeekly) "نقطة ساعية" else "نقطة (كل 5د)"
+            val srcDesc = when {
+              activeSrc.startsWith("yahoo:XAUUSD") || activeSrc.startsWith("yahoo:XAGUSD") ->
+                "السوق العالمي الفوري (${filteredPoints.size} $granularity)"
+              activeSrc.startsWith("yahoo:") ->
+                "مؤشر العقود العالمية معادل للفوري (${filteredPoints.size} $granularity)"
+              activeSrc.startsWith("coingecko:") ->
+                "بيانات السوق المسجلة (${filteredPoints.size} نقطة)"
+              else -> "مسار السوق المسجل (${filteredPoints.size} نقطة)"
+            }
+            "مصدر الفترة: $srcDesc"
+          }
+          !isOnline -> "وضع بدون إنترنت — تتوفر كامل حركة السوق للفترة عند الاتصال واضغط تحديث"
+          !isFetchingChartHistory -> "تعذر جلب سجل الفترة حالياً — اضغط «تحديث» لإعادة المحاولة"
+          else -> null
+        }
+        if (historyNote != null) {
+          Text(
+            text = historyNote,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = palette.textMuted,
+          )
+        }
+      }
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SegmentedChipRow(
   items: List<T>,
@@ -510,13 +751,14 @@ private fun <T> SegmentedChipRow(
   onSelect: (T) -> Unit,
 ) {
   val palette = LocalCalcPalette.current
-  Row(
+  FlowRow(
     modifier = Modifier
       .clip(RoundedCornerShape(9.dp))
       .background(palette.surface.copy(alpha = 0.72f))
       .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
       .padding(2.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     items.forEach { item ->
       val isSelected = item == selected
@@ -531,7 +773,7 @@ private fun <T> SegmentedChipRow(
           )
           .clickable { onSelect(item) }
           .testTag("${tagPrefix}_${item.toString().lowercase()}")
-          .padding(horizontal = 10.dp, vertical = 8.dp),
+          .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(

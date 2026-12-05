@@ -98,7 +98,7 @@ fun GoldSilverCalculatorScreen(
   val silverOz = remember(appState.silver.ozInput) { MarketTimeUtils.parsePositive(appState.silver.ozInput) }
   val fxRate = remember(appState.fxInput) { MarketTimeUtils.parsePositive(appState.fxInput) }
 
-  val gramRows = remember(activeMetal, metalState.ozInput, metalState.prevCloseOzInput, metalState.openOz, fxRate) {
+  val gramRows = remember(activeMetal, metalState, fxRate) {
     GoldSilverMath.computeGramTable(activeMetal, metalState, fxRate)
   }
 
@@ -302,6 +302,8 @@ fun GoldSilverCalculatorScreen(
                     sessionInfo = uiState.sessionInfo,
                     chartTimeframe = appState.chartTimeframe,
                     chartBaseline = appState.chartBaseline,
+                    isFetchingChartHistory = uiState.isFetchingChartHistory,
+                    isOnline = uiState.isOnline,
                     onPrevCloseChange = viewModel::onPrevCloseOzChange,
                     onCmpGradeChange = viewModel::onCmpGradeChange,
                     onSelectTimeframe = viewModel::setChartTimeframe,
@@ -437,6 +439,8 @@ fun GoldSilverCalculatorScreen(
                   sessionInfo = uiState.sessionInfo,
                   chartTimeframe = appState.chartTimeframe,
                   chartBaseline = appState.chartBaseline,
+                  isFetchingChartHistory = uiState.isFetchingChartHistory,
+                  isOnline = uiState.isOnline,
                   onPrevCloseChange = viewModel::onPrevCloseOzChange,
                   onCmpGradeChange = viewModel::onCmpGradeChange,
                   onSelectTimeframe = viewModel::setChartTimeframe,

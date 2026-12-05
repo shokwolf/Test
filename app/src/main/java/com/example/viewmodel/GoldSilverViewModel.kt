@@ -37,6 +37,7 @@ data class CalculatorUiState(
   val cachedSnapshot: CachedMarketSnapshot = CachedMarketSnapshot(),
   val cacheAgeText: String = "",
   val isFetchingNow: Boolean = false,
+  val isFetchingChartHistory: Boolean = false,
   val isInitialized: Boolean = false,
   val isOnline: Boolean = true,
   val connectionMode: ConnectionMode = ConnectionMode.LOADING,
@@ -53,7 +54,9 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   val uiState: StateFlow<CalculatorUiState> = _uiState.asStateFlow()
 
   private var isFetching = false
+  private var isFetchingHistory = false
   private var lastFxApiFetchMs = 0L
+  private var lastHistoryAttemptMs = 0L
   private var lastGoldPrice: Double? = null
   private var lastSilverPrice: Double? = null
   private var persistJob: Job? = null
@@ -101,8 +104,16 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       startClockTicker()
       observeConnectivity()
       restartPollingLoop()
-      if (onlineNow && (hydrated.autoSync || (hydrated.fxAuto && hydrated.fxSource == FxSource.FX_API))) {
-        fetchLivePrices(force = true)
+      if (onlineNow) {
+        if (hydrated.autoSync || (hydrated.fxAuto && hydrated.fxSource == FxSource.FX_API)) {
+          fetchLivePrices(force = true)
+        }
+        val staleHistory = hydrated.gold.weeklySeries.size < 6 ||
+          hydrated.silver.weeklySeries.size < 6 ||
+          hydrated.gold.intradaySeries.size < 6 ||
+          hydrated.silver.intradaySeries.size < 6 ||
+          (System.currentTimeMillis() - hydrated.gold.intradayHistorySyncedAtMs) > 300_000L
+        fetchChartHistories(force = staleHistory)
       }
     }
   }
@@ -135,7 +146,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       )
     }
     if (next.fxApiRate.isBlank() && cache.usdToIqdApi != null) {
-      val fxStr = MarketTimeUtils.roundTo(cache.usdToIqdApi, 2).toString()
+      val fxStr = MarketTimeUtils.formatCleanDecimal(cache.usdToIqdApi, 2)
       next = next.copy(
         fxApiRate = fxStr,
         fxInput = if (next.fxAuto && next.fxSource == FxSource.FX_API) fxStr else next.fxInput,
@@ -190,6 +201,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           if (s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)) {
             fetchLivePrices(force = true)
           }
+          fetchChartHistories(force = true)
         }
         wasOnline = online
       }
@@ -207,7 +219,78 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         val shouldPoll = s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)
         if (shouldPoll && repository.isCurrentlyOnline()) {
           fetchLivePrices(force = false)
+          fetchChartHistories(force = false)
         }
+      }
+    }
+  }
+
+  fun fetchChartHistories(force: Boolean = false) {
+    if (isFetchingHistory) return
+    if (!repository.isCurrentlyOnline()) return
+    val currentApp = _uiState.value.appState
+    val nowCheck = System.currentTimeMillis()
+    if (!force && (nowCheck - lastHistoryAttemptMs) < 30_000L) return
+
+    val needIntraday = force ||
+      currentApp.gold.intradaySeries.size < 6 ||
+      currentApp.silver.intradaySeries.size < 6 ||
+      (nowCheck - minOf(currentApp.gold.intradayHistorySyncedAtMs, currentApp.silver.intradayHistorySyncedAtMs)) >= 300_000L
+    val needWeekly = force ||
+      currentApp.gold.weeklySeries.size < 6 ||
+      currentApp.silver.weeklySeries.size < 6 ||
+      (nowCheck - minOf(currentApp.gold.weeklyHistorySyncedAtMs, currentApp.silver.weeklyHistorySyncedAtMs)) >= 600_000L
+
+    if (!needIntraday && !needWeekly) return
+
+    viewModelScope.launch {
+      isFetchingHistory = true
+      lastHistoryAttemptMs = nowCheck
+      _uiState.update { it.copy(isFetchingChartHistory = true) }
+      try {
+        val goldWeeklyDef = if (needWeekly) async { repository.fetchWeeklyHistory("XAU") } else null
+        val silverWeeklyDef = if (needWeekly) async { repository.fetchWeeklyHistory("XAG") } else null
+        val goldIntraDef = if (needIntraday) async { repository.fetchIntradayHistory("XAU") } else null
+        val silverIntraDef = if (needIntraday) async { repository.fetchIntradayHistory("XAG") } else null
+
+        val goldWeekly = goldWeeklyDef?.await()
+        val silverWeekly = silverWeeklyDef?.await()
+        val goldIntra = goldIntraDef?.await()
+        val silverIntra = silverIntraDef?.await()
+        val nowMs = System.currentTimeMillis()
+
+        if (goldWeekly != null || silverWeekly != null || goldIntra != null || silverIntra != null) {
+          _uiState.update { prev ->
+            var nextState = prev.appState
+            val goldSpot = MarketTimeUtils.parsePositive(nextState.gold.ozInput) ?: prev.cachedSnapshot.goldOzUsd
+            val silverSpot = MarketTimeUtils.parsePositive(nextState.silver.ozInput) ?: prev.cachedSnapshot.silverOzUsd
+
+            var nextGold = nextState.gold
+            if (goldWeekly != null) {
+              nextGold = GoldSilverMath.mergeWeeklyHistory(nextGold, goldWeekly, goldSpot, nowMs)
+            }
+            if (goldIntra != null) {
+              nextGold = GoldSilverMath.mergeIntradayHistory(nextGold, goldIntra, goldSpot, nowMs)
+            }
+
+            var nextSilver = nextState.silver
+            if (silverWeekly != null) {
+              nextSilver = GoldSilverMath.mergeWeeklyHistory(nextSilver, silverWeekly, silverSpot, nowMs)
+            }
+            if (silverIntra != null) {
+              nextSilver = GoldSilverMath.mergeIntradayHistory(nextSilver, silverIntra, silverSpot, nowMs)
+            }
+
+            nextState = nextState.copy(gold = nextGold, silver = nextSilver)
+            prev.copy(appState = nextState, isFetchingChartHistory = false)
+          }
+          schedulePersist(immediate = true)
+        } else {
+          _uiState.update { it.copy(isFetchingChartHistory = false) }
+        }
+      } finally {
+        isFetchingHistory = false
+        _uiState.update { it.copy(isFetchingChartHistory = false) }
       }
     }
   }
@@ -291,12 +374,11 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
 
         _uiState.update { prev ->
           var nextState = prev.appState
-          var nextCache = prev.cachedSnapshot.copy(
-            fetchedAtMillis = nowMs,
-            fetchedAtFormatted = formattedTime,
-          )
+          var nextCache = prev.cachedSnapshot
+          var anyAcceptedUpdate = false
 
           if (qGold != null && GoldSilverMath.isPriceSane(nextState.gold, qGold.priceUsd, nowMs)) {
+            anyAcceptedUpdate = true
             var updatedGold = GoldSilverMath.recordPricePoint(
               ms = nextState.gold,
               price = qGold.priceUsd,
@@ -323,6 +405,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           }
 
           if (qSilver != null && GoldSilverMath.isPriceSane(nextState.silver, qSilver.priceUsd, nowMs)) {
+            anyAcceptedUpdate = true
             var updatedSilver = GoldSilverMath.recordPricePoint(
               ms = nextState.silver,
               price = qSilver.priceUsd,
@@ -349,8 +432,9 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           }
 
           if (fetchFxNow && fxApiVal != null) {
+            anyAcceptedUpdate = true
             lastFxApiFetchMs = nowMs
-            val fxStr = MarketTimeUtils.roundTo(fxApiVal, 2).toString()
+            val fxStr = MarketTimeUtils.formatCleanDecimal(fxApiVal, 2)
             nextState = nextState.copy(
               fxApiRate = fxStr,
               fxInput = if (nextState.fxSource == FxSource.FX_API && nextState.fxAuto) fxStr else nextState.fxInput,
@@ -358,23 +442,30 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
             nextCache = nextCache.copy(usdToIqdApi = fxApiVal)
           }
 
-          nextState = nextState.copy(lastSyncTime = formattedTime)
-          updatedSnapshotToSave = nextCache
+          if (anyAcceptedUpdate) {
+            nextCache = nextCache.copy(
+              fetchedAtMillis = nowMs,
+              fetchedAtFormatted = formattedTime,
+            )
+            nextState = nextState.copy(lastSyncTime = formattedTime)
+            updatedSnapshotToSave = nextCache
+          }
 
           val sess = MarketTimeUtils.getMarketSessionInfo(nowMs)
-          val statusSuffix = if (sess.isOpen) {
-            "متصل — تحديث كل ${nextState.pollSec} ${if (nextState.pollSec == 1) "ثانية" else "ثوانٍ"}"
-          } else {
-            "متصل (السوق مغلق — أسعار الإغلاق)"
+          val nextMode = if (nextState.autoSync) ConnectionMode.ONLINE else ConnectionMode.MANUAL_PAUSED
+          val statusSuffix = when {
+            !nextState.autoSync -> "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)"
+            sess.isOpen -> "متصل — تحديث كل ${nextState.pollSec} ${if (nextState.pollSec == 1) "ثانية" else "ثوانٍ"}"
+            else -> "متصل (السوق مغلق — أسعار الإغلاق)"
           }
 
           prev.copy(
             appState = nextState,
             cachedSnapshot = nextCache,
-            cacheAgeText = MarketTimeUtils.formatRelativeAgeArabic(nowMs, nowMs),
+            cacheAgeText = if (nextCache.fetchedAtMillis > 0L) MarketTimeUtils.formatRelativeAgeArabic(nextCache.fetchedAtMillis, nowMs) else "",
             isFetchingNow = false,
             isOnline = true,
-            connectionMode = ConnectionMode.ONLINE,
+            connectionMode = nextMode,
             statusMessage = statusSuffix,
             sessionInfo = sess,
             pricePulse = PricePulse(goldDirection = goldDir, silverDirection = silverDir),
@@ -416,7 +507,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         )
       }
       cache.usdToIqdApi?.let { fx ->
-        val fxStr = MarketTimeUtils.roundTo(fx, 2).toString()
+        val fxStr = MarketTimeUtils.formatCleanDecimal(fx, 2)
         nextApp = nextApp.copy(
           fxApiRate = fxStr,
           fxInput = if (nextApp.fxAuto && nextApp.fxSource == FxSource.FX_API) fxStr else nextApp.fxInput,
@@ -501,11 +592,25 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     }
     schedulePersist(immediate = true)
     fetchLivePrices(force = true)
+    fetchChartHistories(force = true)
   }
 
   fun setChartTimeframe(tf: ChartTimeframe) {
     _uiState.update { it.copy(appState = it.appState.copy(chartTimeframe = tf)) }
     schedulePersist(immediate = true)
+    if (tf != ChartTimeframe.LIVE) {
+      val s = _uiState.value.appState
+      val activeMs = if (s.activeMetal == MetalType.GOLD) s.gold else s.silver
+      val nowMs = System.currentTimeMillis()
+      val stale = if (tf == ChartTimeframe.WEEK) {
+        activeMs.weeklySeries.size < 6 || (nowMs - activeMs.weeklyHistorySyncedAtMs) > 300_000L
+      } else {
+        activeMs.intradaySeries.size < 6 || (nowMs - activeMs.intradayHistorySyncedAtMs) > 180_000L
+      }
+      if (stale) {
+        fetchChartHistories(force = true)
+      }
+    }
   }
 
   fun setChartBaseline(base: ChartBaseline) {
@@ -514,17 +619,18 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onOzInputChange(value: String) {
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
     _uiState.update { current ->
       val wasAuto = current.appState.autoSync
       val active = current.appState.activeMetal
       val nextApp = current.appState.copy(
         autoSync = false,
-        gold = if (active == MetalType.GOLD) current.appState.gold.copy(ozInput = value) else current.appState.gold,
-        silver = if (active == MetalType.SILVER) current.appState.silver.copy(ozInput = value) else current.appState.silver,
+        gold = if (active == MetalType.GOLD) current.appState.gold.copy(ozInput = clean) else current.appState.gold,
+        silver = if (active == MetalType.SILVER) current.appState.silver.copy(ozInput = clean) else current.appState.silver,
       )
       current.copy(
         appState = nextApp,
-        connectionMode = if (wasAuto || !current.isOnline) ConnectionMode.MANUAL_PAUSED else current.connectionMode,
+        connectionMode = if (wasAuto || current.isOnline) ConnectionMode.MANUAL_PAUSED else ConnectionMode.OFFLINE,
         statusMessage = if (wasAuto) "تعديل يدوي — التحديث التلقائي متوقف مؤقتاً" else current.statusMessage,
       )
     }
@@ -532,8 +638,9 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onPrevCloseOzChange(value: String) {
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
     updateActiveMetal {
-      it.copy(prevCloseOzInput = value, prevCloseAuto = value.trim().isEmpty())
+      it.copy(prevCloseOzInput = clean, prevCloseAuto = clean.trim().isEmpty())
     }
   }
 
@@ -582,10 +689,11 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onFxInputChange(value: String) {
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
     _uiState.update { current ->
       current.copy(
         appState = current.appState.copy(
-          fxInput = value,
+          fxInput = clean,
           fxSource = FxSource.MANUAL,
           fxAuto = false,
         ),
@@ -598,9 +706,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     _uiState.update { current ->
       val cur = MarketTimeUtils.parsePositive(current.appState.fxInput) ?: 1671.0
       val next = (cur + delta).coerceAtLeast(100.0)
-      val formatted = MarketTimeUtils.roundTo(next, 2).let {
-        if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
-      }
+      val formatted = MarketTimeUtils.formatCleanDecimal(next, 2)
       current.copy(
         appState = current.appState.copy(
           fxInput = formatted,
@@ -634,7 +740,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onWeightInputChange(value: String) {
-    updateActiveMetal { it.copy(wtInput = value) }
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    updateActiveMetal { it.copy(wtInput = clean) }
   }
 
   fun onWeightUnitChange(unit: WeightUnit) {
@@ -646,7 +753,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onMakingFeeChange(value: String) {
-    updateActiveMetal { it.copy(makingFeeInput = value) }
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    updateActiveMetal { it.copy(makingFeeInput = clean) }
   }
 
   fun onMakingTypeChange(type: MakingType) {
@@ -658,11 +766,13 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onTaxInputChange(value: String) {
-    updateActiveMetal { it.copy(taxInput = value) }
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    updateActiveMetal { it.copy(taxInput = clean) }
   }
 
   fun onBudgetInputChange(value: String) {
-    updateActiveMetal { it.copy(budgetInput = value) }
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    updateActiveMetal { it.copy(budgetInput = clean) }
   }
 
   fun onBudgetCurrencyChange(currency: MakingCurrency) {
@@ -725,16 +835,49 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         lowOz = current.lowOz,
         lastSeenOz = current.lastSeenOz,
         series = current.series,
+        weekKey = current.weekKey,
+        weeklyOpenOz = current.weeklyOpenOz,
+        weeklyPrevCloseOz = current.weeklyPrevCloseOz,
+        weeklySeries = current.weeklySeries,
+        weeklyHistorySource = current.weeklyHistorySource,
+        weeklyHistorySyncedAtMs = current.weeklyHistorySyncedAtMs,
+        intradaySeries = current.intradaySeries,
+        intradayHistorySource = current.intradayHistorySource,
+        intradayHistorySyncedAtMs = current.intradayHistorySyncedAtMs,
       )
     }
     schedulePersist(immediate = true)
   }
 
   fun onLifecycleResume() {
-    _uiState.update { it.copy(sessionInfo = MarketTimeUtils.getMarketSessionInfo()) }
+    val onlineNow = repository.isCurrentlyOnline()
+    _uiState.update { current ->
+      val cache = current.cachedSnapshot
+      current.copy(
+        sessionInfo = MarketTimeUtils.getMarketSessionInfo(),
+        isOnline = onlineNow,
+        connectionMode = when {
+          !onlineNow -> ConnectionMode.OFFLINE
+          !current.appState.autoSync -> ConnectionMode.MANUAL_PAUSED
+          else -> current.connectionMode
+        },
+        statusMessage = when {
+          !onlineNow && cache.hasAnyPrice ->
+            "غير متصل — عرض آخر أسعار مخزّنة (${cache.fetchedAtFormatted.ifBlank { current.appState.lastSyncTime }})"
+          !onlineNow ->
+            "وضع بدون إنترنت — أدخل السعر يدوياً أو اتصل بالشبكة"
+          !current.appState.autoSync ->
+            "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)"
+          else -> current.statusMessage
+        },
+      )
+    }
     val s = _uiState.value.appState
-    if (s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)) {
-      fetchLivePrices(force = true)
+    if (onlineNow) {
+      if (s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)) {
+        fetchLivePrices(force = true)
+      }
+      fetchChartHistories(force = false)
     }
   }
 

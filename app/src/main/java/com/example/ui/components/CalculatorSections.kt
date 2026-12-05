@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -1348,6 +1349,12 @@ fun ReverseBudgetCard(
         style = MaterialTheme.typography.labelSmall,
         color = StatusWarning,
       )
+    } else if (result.isBelowFixedMakingFee) {
+      Text(
+        text = "الميزانية أقل من أجور المصنعية الثابتة المحددة.",
+        style = MaterialTheme.typography.labelSmall,
+        color = StatusWarning,
+      )
     } else if (result.isValid) {
       result.budgetUsdEquivalentText?.let { eq ->
         Text(text = eq, style = MaterialTheme.typography.labelSmall, color = palette.accent)
@@ -1588,7 +1595,7 @@ fun SplashScreenOverlay(
       label = "progressFrac",
     )
 
-    Box(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxSize()
         .background(SplashNavy)
@@ -1596,10 +1603,11 @@ fun SplashScreenOverlay(
         .testTag("splash_screen_overlay"),
       contentAlignment = Alignment.Center,
     ) {
+      val isPortrait = maxHeight >= maxWidth
       Image(
         painter = painterResource(id = R.drawable.splash_screen_art),
         contentDescription = "شاشة ترحيب حاسبة الذهب والفضة",
-        contentScale = ContentScale.Crop,
+        contentScale = if (isPortrait) ContentScale.Crop else ContentScale.Fit,
         modifier = Modifier.fillMaxSize(),
       )
 

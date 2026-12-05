@@ -14,7 +14,7 @@ import kotlin.math.round
 object MarketTimeUtils {
   private val baghdadTz: TimeZone = TimeZone.getTimeZone("Asia/Baghdad")
   private val utcTz: TimeZone = TimeZone.getTimeZone("UTC")
-  private val arabicIraqLocale = Locale("ar", "IQ")
+  private val arabicIraqLocale: Locale = Locale.forLanguageTag("ar-IQ")
 
   fun normalizeDigits(input: String): String {
     val sb = StringBuilder(input.length)
@@ -71,6 +71,31 @@ object MarketTimeUtils {
     return df.format(rounded)
   }
 
+  fun sanitizeDecimalInput(input: String, maxLen: Int = 18): String {
+    val sb = StringBuilder(input.length.coerceAtMost(maxLen))
+    for (ch in input) {
+      val allowed = ch in '0'..'9' ||
+        ch in '\u0660'..'\u0669' ||
+        ch in '\u06F0'..'\u06F9' ||
+        ch == '.' || ch == ',' || ch == '\u066B' || ch == '\u066C' || ch == '\u060C'
+      if (allowed) {
+        sb.append(ch)
+        if (sb.length >= maxLen) break
+      }
+    }
+    return sb.toString()
+  }
+
+  fun formatCleanDecimal(value: Double, maxDecimals: Int = 2): String {
+    val rounded = roundTo(value, maxDecimals)
+    return if (rounded % 1.0 == 0.0) {
+      rounded.toLong().toString()
+    } else {
+      val raw = String.format(Locale.US, "%.${maxDecimals}f", rounded)
+      raw.trimEnd('0').trimEnd('.')
+    }
+  }
+
   fun formatFixedInput(value: Double, decimals: Int = 2): String {
     return String.format(Locale.US, "%.${decimals}f", roundTo(value, decimals))
   }
@@ -87,9 +112,40 @@ object MarketTimeUtils {
     return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
   }
 
+  /**
+   * Global 24/5 metals trading week starts Sunday 22:00 UTC (Monday 01:00 AM Baghdad).
+   * Returns the Monday date (YYYY-MM-DD) anchoring that trading week.
+   */
+  fun getWeeklySessionKey(nowMs: Long = System.currentTimeMillis()): String {
+    val cal = Calendar.getInstance(utcTz)
+    cal.timeInMillis = nowMs + 2L * 3600_000L
+    val dow = cal.get(Calendar.DAY_OF_WEEK) // Sun=1, Mon=2 .. Sat=7
+    val daysSinceMonday = when (dow) {
+      Calendar.MONDAY -> 0
+      Calendar.TUESDAY -> 1
+      Calendar.WEDNESDAY -> 2
+      Calendar.THURSDAY -> 3
+      Calendar.FRIDAY -> 4
+      Calendar.SATURDAY -> 5
+      Calendar.SUNDAY -> 6
+      else -> 0
+    }
+    cal.add(Calendar.DAY_OF_MONTH, -daysSinceMonday)
+    val year = cal.get(Calendar.YEAR)
+    val month = cal.get(Calendar.MONTH) + 1
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+  }
+
   fun formatIraqClock(timeMs: Long, includeSeconds: Boolean = false): String {
     val pattern = if (includeSeconds) "hh:mm:ss a" else "hh:mm a"
     val sdf = SimpleDateFormat(pattern, arabicIraqLocale)
+    sdf.timeZone = baghdadTz
+    return sdf.format(Date(timeMs))
+  }
+
+  fun formatIraqDayAndClock(timeMs: Long): String {
+    val sdf = SimpleDateFormat("EEE hh:mm a", arabicIraqLocale)
     sdf.timeZone = baghdadTz
     return sdf.format(Date(timeMs))
   }

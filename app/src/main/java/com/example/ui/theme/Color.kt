@@ -35,3 +35,6 @@ val TrendDownBorder = Color(0x66F27C7C)
 
 val StatusWarning = Color(0xFFF5B749)
 val SplashNavy = Color(0xFF040F21)
+
+val ChartOpenLine = Color(0xFFF5B749)
+val ChartCloseLine = Color(0xFF4FC3F7)

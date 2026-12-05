@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.GoldSilverMath
 import com.example.model.CachedMarketSnapshot
 import com.example.model.ChartBaseline
 import com.example.model.ChartTimeframe
@@ -22,7 +23,9 @@ import com.example.model.MetalType
 import com.example.model.PersistedAppState
 import com.example.model.PricePoint
 import com.example.model.SavedValuationItem
+import com.example.model.WeeklyChartHistory
 import com.example.model.WeightUnit
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -46,9 +49,9 @@ class MetalPriceRepository(private val context: Context) {
   private val cacheFile: File by lazy { File(context.cacheDir, "last_market_prices_cache.json") }
 
   private val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(3500, TimeUnit.MILLISECONDS)
-    .readTimeout(3500, TimeUnit.MILLISECONDS)
-    .writeTimeout(3500, TimeUnit.MILLISECONDS)
+    .connectTimeout(6000, TimeUnit.MILLISECONDS)
+    .readTimeout(6000, TimeUnit.MILLISECONDS)
+    .writeTimeout(6000, TimeUnit.MILLISECONDS)
     .build()
 
   fun isCurrentlyOnline(): Boolean {
@@ -171,16 +174,178 @@ class MetalPriceRepository(private val context: Context) {
     }
   }
 
+  suspend fun fetchWeeklyHistory(symbol: String): WeeklyChartHistory? =
+    fetchMarketHistory(
+      symbol = symbol,
+      yahooRange = "5d",
+      yahooInterval = "1h",
+      coingeckoDays = 7,
+      minSpanMs = 6L * 3600_000L,
+    )
+
+  suspend fun fetchIntradayHistory(symbol: String): WeeklyChartHistory? =
+    fetchMarketHistory(
+      symbol = symbol,
+      yahooRange = "5d",
+      yahooInterval = "5m",
+      coingeckoDays = 1,
+      minSpanMs = 45L * 60_000L,
+    )
+
+  private suspend fun fetchMarketHistory(
+    symbol: String,
+    yahooRange: String,
+    yahooInterval: String,
+    coingeckoDays: Int,
+    minSpanMs: Long,
+  ): WeeklyChartHistory? = withContext(Dispatchers.IO) {
+    val tickers = if (symbol == "XAU") {
+      listOf("XAUUSD=X" to false, "GC=F" to true)
+    } else {
+      listOf("XAGUSD=X" to false, "SI=F" to true)
+    }
+    val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
+
+    for ((ticker, isFuturesBasis) in tickers) {
+      val encoded = runCatching { URLEncoder.encode(ticker, "UTF-8") }.getOrElse { ticker }
+      for (host in hosts) {
+        val url = "https://$host/v8/finance/chart/$encoded?range=$yahooRange&interval=$yahooInterval&includePrePost=true"
+        val body = getBrowserBody(url) ?: continue
+        val parsed = parseYahooWeeklyHistory(
+          body = body,
+          symbol = symbol,
+          tickerSource = "yahoo:$ticker",
+          isFuturesBasis = isFuturesBasis,
+          minSpanMs = minSpanMs,
+        )
+        if (parsed != null) return@withContext parsed
+      }
+    }
+
+    // Fallback: CoinGecko 1:1 physical-backed metal tokens (days=1 gives 5m bars, days=7 gives 1h bars)
+    val cgCoin = if (symbol == "XAU") "tether-gold" else "kinesis-silver"
+    val cgSource = if (symbol == "XAU") "coingecko:XAUT" else "coingecko:KAG"
+    val cgUrl = "https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=$coingeckoDays"
+    getBrowserBody(cgUrl)?.let { body ->
+      parseCoinGeckoWeeklyHistory(
+        body = body,
+        symbol = symbol,
+        source = cgSource,
+        minSpanMs = minSpanMs,
+      )?.let {
+        return@withContext it
+      }
+    }
+
+    null
+  }
+
   private fun getBody(url: String): String? {
     val req = Request.Builder()
       .url(url)
       .header("Cache-Control", "no-cache")
       .header("Accept", "application/json")
+      .header("User-Agent", "GoldSilverCalc-Android/1.0")
       .build()
     return runCatching {
       httpClient.newCall(req).execute().use { resp ->
         if (resp.isSuccessful) resp.body?.string() else null
       }
+    }.getOrNull()
+  }
+
+  private fun getBrowserBody(url: String): String? {
+    val req = Request.Builder()
+      .url(url)
+      .header("Cache-Control", "no-cache")
+      .header("Accept", "application/json")
+      .header(
+        "User-Agent",
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+      )
+      .build()
+    return runCatching {
+      httpClient.newCall(req).execute().use { resp ->
+        if (resp.isSuccessful) resp.body?.string() else null
+      }
+    }.getOrNull()
+  }
+
+  internal companion object {
+    fun parseYahooWeeklyHistory(
+      body: String,
+      symbol: String,
+      tickerSource: String,
+      isFuturesBasis: Boolean,
+      minSpanMs: Long = 6L * 3600_000L,
+    ): WeeklyChartHistory? = runCatching {
+      val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+      val root = JSONObject(body)
+      val chart = root.optJSONObject("chart") ?: return@runCatching null
+      val resultArr = chart.optJSONArray("result") ?: return@runCatching null
+      if (resultArr.length() == 0) return@runCatching null
+      val res0 = resultArr.getJSONObject(0)
+      val timestamps = res0.optJSONArray("timestamp") ?: return@runCatching null
+      val quoteArr = res0.optJSONObject("indicators")?.optJSONArray("quote") ?: return@runCatching null
+      if (quoteArr.length() == 0) return@runCatching null
+      val quote0 = quoteArr.getJSONObject(0)
+      val closes = quote0.optJSONArray("close")
+      val opens = quote0.optJSONArray("open")
+
+      val timestampsMs = List(timestamps.length()) { i ->
+        val tsSec = timestamps.optLong(i, 0L)
+        if (tsSec > 0L) tsSec * 1000L else 0L
+      }
+      val closeList = List(timestamps.length()) { i ->
+        closes?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
+      }
+      val openList = List(timestamps.length()) { i ->
+        opens?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
+      }
+      val meta = res0.optJSONObject("meta")
+      val metaPrevClose = meta?.optDouble("chartPreviousClose", meta.optDouble("previousClose", Double.NaN))
+        ?.takeIf { it.isFinite() }
+
+      GoldSilverMath.buildWeeklyHistoryFromBars(
+        timestampsMs = timestampsMs,
+        closes = closeList,
+        opens = openList,
+        metaPrevClose = metaPrevClose,
+        minPrice = minPrice,
+        maxPrice = maxPrice,
+        source = tickerSource,
+        isFuturesBasis = isFuturesBasis,
+        minSpanMs = minSpanMs,
+      )
+    }.getOrNull()
+
+    fun parseCoinGeckoWeeklyHistory(
+      body: String,
+      symbol: String,
+      source: String,
+      minSpanMs: Long = 6L * 3600_000L,
+    ): WeeklyChartHistory? = runCatching {
+      val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+      val json = JSONObject(body)
+      val prices = json.optJSONArray("prices") ?: return@runCatching null
+      val timestampsMs = ArrayList<Long>(prices.length())
+      val closeList = ArrayList<Double?>(prices.length())
+      for (i in 0 until prices.length()) {
+        val entry = prices.optJSONArray(i) ?: continue
+        timestampsMs.add(entry.optLong(0, 0L))
+        closeList.add(entry.optDouble(1, Double.NaN).takeIf { it.isFinite() })
+      }
+      GoldSilverMath.buildWeeklyHistoryFromBars(
+        timestampsMs = timestampsMs,
+        closes = closeList,
+        opens = emptyList(),
+        metaPrevClose = null,
+        minPrice = minPrice,
+        maxPrice = maxPrice,
+        source = source,
+        isFuturesBasis = false,
+        minSpanMs = minSpanMs,
+      )
     }.getOrNull()
   }
 
@@ -314,6 +479,29 @@ class MetalPriceRepository(private val context: Context) {
       })
     }
     put("series", arr)
+    put("weekKey", m.weekKey)
+    m.weeklyOpenOz?.let { put("weeklyOpenOz", it) }
+    m.weeklyPrevCloseOz?.let { put("weeklyPrevCloseOz", it) }
+    val weeklyArr = JSONArray()
+    m.weeklySeries.forEach { pt ->
+      weeklyArr.put(JSONObject().apply {
+        put("p", pt.priceUsd)
+        put("t", pt.timestampMs)
+      })
+    }
+    put("weeklySeries", weeklyArr)
+    put("weeklyHistorySource", m.weeklyHistorySource)
+    put("weeklyHistorySyncedAtMs", m.weeklyHistorySyncedAtMs)
+    val intradayArr = JSONArray()
+    m.intradaySeries.forEach { pt ->
+      intradayArr.put(JSONObject().apply {
+        put("p", pt.priceUsd)
+        put("t", pt.timestampMs)
+      })
+    }
+    put("intradaySeries", intradayArr)
+    put("intradayHistorySource", m.intradayHistorySource)
+    put("intradayHistorySyncedAtMs", m.intradayHistorySyncedAtMs)
   }
 
   private fun decodeState(o: JSONObject): PersistedAppState {
@@ -379,6 +567,28 @@ class MetalPriceRepository(private val context: Context) {
         }
       }
     }
+    val weeklyArr = o.optJSONArray("weeklySeries")
+    val weeklySeries = buildList {
+      if (weeklyArr != null) {
+        for (i in 0 until weeklyArr.length()) {
+          val item = weeklyArr.optJSONObject(i) ?: continue
+          val p = item.optDouble("p", Double.NaN)
+          val t = item.optLong("t", 0L)
+          if (p.isFinite() && p > 0.0 && t > 0L) add(PricePoint(p, t))
+        }
+      }
+    }
+    val intradayArr = o.optJSONArray("intradaySeries")
+    val intradaySeries = buildList {
+      if (intradayArr != null) {
+        for (i in 0 until intradayArr.length()) {
+          val item = intradayArr.optJSONObject(i) ?: continue
+          val p = item.optDouble("p", Double.NaN)
+          val t = item.optLong("t", 0L)
+          if (p.isFinite() && p > 0.0 && t > 0L) add(PricePoint(p, t))
+        }
+      }
+    }
     return MetalState(
       ozInput = o.optString("ozInput", ""),
       prevCloseOzInput = o.optString("prevCloseOzInput", ""),
@@ -399,6 +609,15 @@ class MetalPriceRepository(private val context: Context) {
       lowOz = o.optDouble("lowOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       lastSeenOz = o.optDouble("lastSeenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       series = series,
+      weekKey = o.optString("weekKey", ""),
+      weeklyOpenOz = o.optDouble("weeklyOpenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      weeklyPrevCloseOz = o.optDouble("weeklyPrevCloseOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      weeklySeries = weeklySeries,
+      weeklyHistorySource = o.optString("weeklyHistorySource", ""),
+      weeklyHistorySyncedAtMs = o.optLong("weeklyHistorySyncedAtMs", 0L),
+      intradaySeries = intradaySeries,
+      intradayHistorySource = o.optString("intradayHistorySource", ""),
+      intradayHistorySyncedAtMs = o.optLong("intradayHistorySyncedAtMs", 0L),
     )
   }
 

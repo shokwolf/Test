@@ -146,8 +146,10 @@ enum class FxSource(
 
 enum class ChartTimeframe(val label: String, val statusLabel: String) {
   LIVE("مباشر", "مباشر (آخر 45 نقطة)"),
-  ONE_HOUR("1س", "آخر ساعة"),
-  DAY("اليوم", "مسار الجلسة اليومية"),
+  ONE_HOUR("1س", "حركة السوق (آخر ساعة)"),
+  FOUR_HOURS("4س", "حركة السوق (آخر 4 ساعات)"),
+  DAY("اليوم", "أداء السوق (الجلسة اليومية)"),
+  WEEK("أسبوعي", "أداء السوق (آخر أسبوع تداول)"),
 }
 
 enum class ChartBaseline(val label: String) {
@@ -202,6 +204,15 @@ data class MetalState(
   val lowOz: Double? = null,
   val lastSeenOz: Double? = null,
   val series: List<PricePoint> = emptyList(),
+  val weekKey: String = "",
+  val weeklyOpenOz: Double? = null,
+  val weeklyPrevCloseOz: Double? = null,
+  val weeklySeries: List<PricePoint> = emptyList(),
+  val weeklyHistorySource: String = "",
+  val weeklyHistorySyncedAtMs: Long = 0L,
+  val intradaySeries: List<PricePoint> = emptyList(),
+  val intradayHistorySource: String = "",
+  val intradayHistorySyncedAtMs: Long = 0L,
 )
 
 data class CachedMarketSnapshot(
@@ -240,6 +251,7 @@ data class ReverseBudgetResult(
   val ouncesText: String = "—",
   val budgetUsdEquivalentText: String? = null,
   val needsFxWarning: Boolean = false,
+  val isBelowFixedMakingFee: Boolean = false,
 )
 
 data class PersistedAppState(
@@ -269,6 +281,21 @@ data class MetalQuote(
   val prevCloseUsd: Double? = null,
   val openUsd: Double? = null,
   val source: String,
+)
+
+data class WeeklyChartHistory(
+  val points: List<PricePoint>,
+  val openPriceUsd: Double? = null,
+  val prevClosePriceUsd: Double? = null,
+  val source: String,
+  val isFuturesBasis: Boolean = false,
+)
+
+data class ChartBaselines(
+  val sessionOpen: Double?,
+  val sessionClose: Double?,
+  val openLabel: String,
+  val closeLabel: String,
 )
 
 data class MarketSessionInfo(

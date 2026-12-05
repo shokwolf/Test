@@ -28,6 +28,8 @@ data class CalcAccentPalette(
   val border: Color = EmeraldBorder,
   val textPrimary: Color = IvoryText,
   val textMuted: Color = MutedSage,
+  val openLine: Color = ChartOpenLine,
+  val closeLine: Color = ChartCloseLine,
 )
 
 private val GoldPalette = CalcAccentPalette(

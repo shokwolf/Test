@@ -595,6 +595,8 @@ fun DailyPerformanceCard(
   sessionInfo: MarketSessionInfo,
   chartTimeframe: ChartTimeframe,
   chartBaseline: ChartBaseline,
+  isFetchingChartHistory: Boolean = false,
+  isOnline: Boolean = true,
   onPrevCloseChange: (String) -> Unit,
   onCmpGradeChange: (String) -> Unit,
   onSelectTimeframe: (ChartTimeframe) -> Unit,
@@ -614,7 +616,7 @@ fun DailyPerformanceCard(
   val isUp = diffUsd > 0.005
   val isDown = diffUsd < -0.005
 
-  val gramCmp = remember(activeMetal, metalState.ozInput, metalState.prevCloseOzInput, metalState.openOz, metalState.cmpGradeVal, fxRate) {
+  val gramCmp = remember(activeMetal, metalState, fxRate) {
     GoldSilverMath.computeGramComparison(activeMetal, metalState, fxRate)
   }
 
@@ -916,9 +918,18 @@ fun DailyPerformanceCard(
     PriceChartSection(
       metal = activeMetal,
       series = metalState.series,
+      intradaySeries = metalState.intradaySeries,
+      intradayHistorySource = metalState.intradayHistorySource,
+      weeklySeries = metalState.weeklySeries,
+      weeklyHistorySource = metalState.weeklyHistorySource,
+      isFetchingChartHistory = isFetchingChartHistory,
+      isOnline = isOnline,
       currentPrice = curOz,
       openPrice = openOz,
+      weeklyOpenPrice = metalState.weeklyOpenOz,
+      weeklyPrevClosePrice = metalState.weeklyPrevCloseOz,
       prevClosePrice = prevCloseOz,
+      prevCloseAuto = metalState.prevCloseAuto,
       timeframe = chartTimeframe,
       baseline = chartBaseline,
       onSelectTimeframe = onSelectTimeframe,
