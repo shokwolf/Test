@@ -24,6 +24,7 @@ import com.example.model.MetalType
 import com.example.model.PersistedAppState
 import com.example.model.PricePoint
 import com.example.model.SavedValuationItem
+import com.example.model.SpreadMode
 import com.example.model.WeeklyChartHistory
 import com.example.model.WeightUnit
 import java.net.URLEncoder
@@ -204,7 +205,7 @@ class MetalPriceRepository(private val context: Context) {
     }.getOrElse { cached ?: (null to null) }
   }
 
-  suspend fun fetchMetalQuote(symbol: String): MetalQuote? = withContext(Dispatchers.IO) {
+  suspend fun fetchMetalQuote(symbol: String, includeBbo: Boolean = false): MetalQuote? = withContext(Dispatchers.IO) {
     val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
     fun isOk(p: Double?): Boolean = p != null && p.isFinite() && p in minPrice..maxPrice
 
@@ -236,9 +237,11 @@ class MetalPriceRepository(private val context: Context) {
       }
     }
 
-    // Source 2: Swissquote BBO feed (fast real-time FX/metals tick feed)
+    // Source 2: Swissquote BBO feed (fast real-time FX/metals tick feed + live bid/ask spread)
     val swissKey = "swissquote:$symbol"
-    if (primaryQuote == null && !isSourceCoolingDown(swissKey, now)) {
+    val needSwissquote = (primaryQuote == null || (includeBbo && primaryQuote.bidUsd == null)) &&
+      !isSourceCoolingDown(swissKey, now)
+    if (needSwissquote) {
       val body2 = getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")
       val parsed2 = body2?.let { body ->
         runCatching {
@@ -251,7 +254,7 @@ class MetalPriceRepository(private val context: Context) {
               val ask = sp.optDouble("ask", Double.NaN)
               if (bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
                 val mid = (bid + ask) / 2.0
-                if (isOk(mid)) MetalQuote(priceUsd = mid, source = "swissquote") else null
+                if (isOk(mid)) MetalQuote(priceUsd = mid, bidUsd = bid, askUsd = ask, source = "swissquote") else null
               } else null
             } else null
           } else null
@@ -259,14 +262,18 @@ class MetalPriceRepository(private val context: Context) {
       }
       if (parsed2 != null) {
         clearSourceFailed(swissKey)
-        primaryQuote = parsed2
+        primaryQuote = if (primaryQuote == null) {
+          parsed2
+        } else {
+          primaryQuote.copy(bidUsd = parsed2.bidUsd, askUsd = parsed2.askUsd)
+        }
       } else {
         markSourceFailed(swissKey, 30_000L)
       }
     }
 
-    // Source 3: goldprice.org (live price + authoritative prevClose)
-    if (primaryQuote == null) {
+    // Source 3: goldprice.org (live price + authoritative prevClose when available)
+    if (primaryQuote == null && !isSourceCoolingDown("goldprice_closes", now)) {
       getLiveBody("https://data-asg.goldprice.org/dbXRates/USD")?.let { body ->
         runCatching {
           val json = JSONObject(body)
@@ -358,35 +365,60 @@ class MetalPriceRepository(private val context: Context) {
       }
     }
 
-    // If weekly still needed (e.g., 5m span was short or failed), try Yahoo 5d / 1h
-    if (needWeekly && weeklyHist == null) {
-      weeklyHist = fetchYahooHistory(
-        symbol = symbol,
-        yahooRange = "5d",
-        yahooInterval = "1h",
-        minSpanMs = 6L * 3600_000L,
-      )
+    fun hasPriorWeekBars(hist: WeeklyChartHistory?): Boolean {
+      val pts = hist?.points ?: return false
+      if (pts.isEmpty()) return false
+      val latestWk = MarketTimeUtils.getWeeklySessionKey(pts.last().timestampMs)
+      return pts.any { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) < latestWk }
     }
 
-    // 2. Reliable Gold Backup: Binance PAXGUSDT (1:1 London Good Delivery Gold token, scaled to spot)
+    // If weekly still needed or lacks prior week bars for weekly-close comparison, try Yahoo 1mo/1h (trimmed to 14d)
+    if (needWeekly && (weeklyHist == null || !hasPriorWeekBars(weeklyHist))) {
+      val yahoo1mo = fetchYahooHistory(
+        symbol = symbol,
+        yahooRange = "1mo",
+        yahooInterval = "1h",
+        minSpanMs = 24L * 3600_000L,
+      )
+      if (yahoo1mo != null && yahoo1mo.points.isNotEmpty()) {
+        val cutoff = yahoo1mo.points.last().timestampMs - 14L * 86_400_000L
+        val sliced = yahoo1mo.points.filter { it.timestampMs >= cutoff }
+        if (sliced.size >= 6) {
+          weeklyHist = yahoo1mo.copy(points = sliced)
+        }
+      }
+      if (weeklyHist == null) {
+        weeklyHist = fetchYahooHistory(
+          symbol = symbol,
+          yahooRange = "5d",
+          yahooInterval = "1h",
+          minSpanMs = 6L * 3600_000L,
+        )
+      }
+    }
+
+    // 2. Reliable Gold Backup: Binance PAXGUSDT (1:1 London Good Delivery Gold token, filtered to real market hours)
     if (symbol == "XAU") {
       if (needIntraday && intradayHist == null) {
         intradayHist = fetchBinanceKlinesHistory(
           pair = "PAXGUSDT",
           interval = "5m",
-          limit = 500,
+          limit = 1000,
           symbol = symbol,
           minSpanMs = 45L * 60_000L,
         )
       }
-      if (needWeekly && weeklyHist == null) {
-        weeklyHist = fetchBinanceKlinesHistory(
+      if (needWeekly && (weeklyHist == null || !hasPriorWeekBars(weeklyHist))) {
+        val binance14d = fetchBinanceKlinesHistory(
           pair = "PAXGUSDT",
           interval = "1h",
-          limit = 168,
+          limit = 336,
           symbol = symbol,
           minSpanMs = 6L * 3600_000L,
         )
+        if (binance14d != null && (weeklyHist == null || hasPriorWeekBars(binance14d))) {
+          weeklyHist = binance14d
+        }
       }
     }
 
@@ -394,7 +426,7 @@ class MetalPriceRepository(private val context: Context) {
     val cgCoin = if (symbol == "XAU") "tether-gold" else "kinesis-silver"
     val cgSource = if (symbol == "XAU") "coingecko:XAUT" else "coingecko:KAG"
     if (needWeekly && weeklyHist == null) {
-      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=7")?.let { body ->
+      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=14")?.let { body ->
         weeklyHist = parseCoinGeckoWeeklyHistory(
           body = body,
           symbol = symbol,
@@ -404,7 +436,7 @@ class MetalPriceRepository(private val context: Context) {
       }
     }
     if (needIntraday && intradayHist == null) {
-      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=1")?.let { body ->
+      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=5")?.let { body ->
         intradayHist = parseCoinGeckoWeeklyHistory(
           body = body,
           symbol = symbol,
@@ -456,8 +488,11 @@ class MetalPriceRepository(private val context: Context) {
       listOf("XAGUSD=X" to false, "SI=F" to true)
     }
     val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
+    val nowMs = System.currentTimeMillis()
 
     for ((ticker, isFuturesBasis) in tickers) {
+      val cooldownKey = "yahoo:$ticker"
+      if (isSourceCoolingDown(cooldownKey, nowMs)) continue
       val encoded = runCatching { URLEncoder.encode(ticker, "UTF-8") }.getOrElse { ticker }
       for (host in hosts) {
         val baseUrl = "https://$host/v8/finance/chart/$encoded?range=$yahooRange&interval=$yahooInterval&includePrePost=true"
@@ -477,6 +512,10 @@ class MetalPriceRepository(private val context: Context) {
             body = retry.second
           }
         }
+        if (code == 404) {
+          markSourceFailed(cooldownKey, 600_000L)
+          break
+        }
         if (body != null) {
           val parsed = parseYahooWeeklyHistory(
             body = body,
@@ -485,10 +524,13 @@ class MetalPriceRepository(private val context: Context) {
             isFuturesBasis = isFuturesBasis,
             minSpanMs = minSpanMs,
           )
-          if (parsed != null) return parsed
+          if (parsed != null) {
+            clearSourceFailed(cooldownKey)
+            return parsed
+          }
         }
         if (code == 429) {
-          // Avoid hammering second host immediately on rate-limit
+          markSourceFailed(cooldownKey, 90_000L)
           break
         }
       }
@@ -579,6 +621,8 @@ class MetalPriceRepository(private val context: Context) {
       val quote0 = quoteArr.getJSONObject(0)
       val closes = quote0.optJSONArray("close")
       val opens = quote0.optJSONArray("open")
+      val highs = quote0.optJSONArray("high")
+      val lows = quote0.optJSONArray("low")
 
       val timestampsMs = List(timestamps.length()) { i ->
         val tsSec = timestamps.optLong(i, 0L)
@@ -590,9 +634,20 @@ class MetalPriceRepository(private val context: Context) {
       val openList = List(timestamps.length()) { i ->
         opens?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
       }
+      val highList = List(timestamps.length()) { i ->
+        highs?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
+      }
+      val lowList = List(timestamps.length()) { i ->
+        lows?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
+      }
       val meta = res0.optJSONObject("meta")
-      val metaPrevClose = meta?.optDouble("chartPreviousClose", meta.optDouble("previousClose", Double.NaN))
-        ?.takeIf { it.isFinite() }
+      // NEVER use chartPreviousClose (which is the close before the entire 5d/1mo chart range, not previous day close).
+      val metaPrevClose = meta?.optDouble(
+        "previousClose",
+        meta.optDouble("regularMarketPreviousClose", Double.NaN),
+      )?.takeIf { it.isFinite() }
+      val metaDayHigh = meta?.optDouble("regularMarketDayHigh", Double.NaN)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
+      val metaDayLow = meta?.optDouble("regularMarketDayLow", Double.NaN)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
 
       GoldSilverMath.buildWeeklyHistoryFromBars(
         timestampsMs = timestampsMs,
@@ -604,7 +659,14 @@ class MetalPriceRepository(private val context: Context) {
         source = tickerSource,
         isFuturesBasis = isFuturesBasis,
         minSpanMs = minSpanMs,
-      )
+        highs = highList,
+        lows = lowList,
+        filterToMarketOpen = false,
+      )?.let { built ->
+        val resolvedDayHigh = listOfNotNull(built.dayHighUsd, metaDayHigh).maxOrNull()
+        val resolvedDayLow = listOfNotNull(built.dayLowUsd, metaDayLow).minOrNull()
+        built.copy(dayHighUsd = resolvedDayHigh, dayLowUsd = resolvedDayLow)
+      }
     }.getOrNull()
 
     fun parseCoinGeckoWeeklyHistory(
@@ -633,6 +695,7 @@ class MetalPriceRepository(private val context: Context) {
         source = source,
         isFuturesBasis = false,
         minSpanMs = minSpanMs,
+        filterToMarketOpen = true,
       )
     }.getOrNull()
 
@@ -646,14 +709,20 @@ class MetalPriceRepository(private val context: Context) {
       val arr = JSONArray(body)
       val timestampsMs = ArrayList<Long>(arr.length())
       val opens = ArrayList<Double?>(arr.length())
+      val highs = ArrayList<Double?>(arr.length())
+      val lows = ArrayList<Double?>(arr.length())
       val closes = ArrayList<Double?>(arr.length())
       for (i in 0 until arr.length()) {
         val bar = arr.optJSONArray(i) ?: continue
         val openTimeMs = bar.optLong(0, 0L)
         val openPx = bar.optString(1).toDoubleOrNull()?.takeIf { it.isFinite() }
+        val highPx = bar.optString(2).toDoubleOrNull()?.takeIf { it.isFinite() }
+        val lowPx = bar.optString(3).toDoubleOrNull()?.takeIf { it.isFinite() }
         val closePx = bar.optString(4).toDoubleOrNull()?.takeIf { it.isFinite() }
         timestampsMs.add(openTimeMs)
         opens.add(openPx)
+        highs.add(highPx)
+        lows.add(lowPx)
         closes.add(closePx)
       }
       GoldSilverMath.buildWeeklyHistoryFromBars(
@@ -666,6 +735,9 @@ class MetalPriceRepository(private val context: Context) {
         source = source,
         isFuturesBasis = true,
         minSpanMs = minSpanMs,
+        highs = highs,
+        lows = lows,
+        filterToMarketOpen = true,
       )
     }.getOrNull()
   }
@@ -777,6 +849,8 @@ class MetalPriceRepository(private val context: Context) {
     put("ozInput", m.ozInput)
     put("prevCloseOzInput", m.prevCloseOzInput)
     put("prevCloseAuto", m.prevCloseAuto)
+    put("weeklyPrevCloseOzInput", m.weeklyPrevCloseOzInput)
+    put("weeklyPrevCloseAuto", m.weeklyPrevCloseAuto)
     put("cmpGradeVal", m.cmpGradeVal)
     put("wtInput", m.wtInput)
     put("weightUnit", m.weightUnit.name)
@@ -784,7 +858,10 @@ class MetalPriceRepository(private val context: Context) {
     put("makingFeeInput", m.makingFeeInput)
     put("makingType", m.makingType.name)
     put("makingCurrency", m.makingCurrency.name)
-    put("taxInput", m.taxInput)
+    put("spreadInput", m.spreadInput)
+    put("spreadMode", m.spreadMode.name)
+    put("spreadScope", m.spreadScope.name)
+    put("spreadCurrency", m.spreadCurrency.name)
     put("budgetInput", m.budgetInput)
     put("budgetCurrency", m.budgetCurrency.name)
     put("dayKey", m.dayKey)
@@ -792,6 +869,8 @@ class MetalPriceRepository(private val context: Context) {
     m.highOz?.takeIf { it.isFinite() }?.let { put("highOz", it) }
     m.lowOz?.takeIf { it.isFinite() }?.let { put("lowOz", it) }
     m.lastSeenOz?.takeIf { it.isFinite() }?.let { put("lastSeenOz", it) }
+    m.marketBidUsd?.takeIf { it.isFinite() }?.let { put("marketBidUsd", it) }
+    m.marketAskUsd?.takeIf { it.isFinite() }?.let { put("marketAskUsd", it) }
     val arr = JSONArray()
     m.series.forEach { pt ->
       if (pt.priceUsd.isFinite()) {
@@ -805,6 +884,8 @@ class MetalPriceRepository(private val context: Context) {
     put("weekKey", m.weekKey)
     m.weeklyOpenOz?.takeIf { it.isFinite() }?.let { put("weeklyOpenOz", it) }
     m.weeklyPrevCloseOz?.takeIf { it.isFinite() }?.let { put("weeklyPrevCloseOz", it) }
+    m.weeklyHighOz?.takeIf { it.isFinite() }?.let { put("weeklyHighOz", it) }
+    m.weeklyLowOz?.takeIf { it.isFinite() }?.let { put("weeklyLowOz", it) }
     val weeklyArr = JSONArray()
     m.weeklySeries.forEach { pt ->
       if (pt.priceUsd.isFinite()) {
@@ -916,18 +997,26 @@ class MetalPriceRepository(private val context: Context) {
         }
       }
     }
+    val allowedGrades = metal.grades.mapTo(HashSet()) { it.value }
+    val rawCmpGrade = o.optString("cmpGradeVal")
+    val rawPieceGrade = o.optString("gradeVal")
     return MetalState(
       ozInput = o.optString("ozInput", ""),
       prevCloseOzInput = o.optString("prevCloseOzInput", ""),
       prevCloseAuto = o.optBoolean("prevCloseAuto", true),
-      cmpGradeVal = o.optString("cmpGradeVal").ifBlank { metal.defaultCmpGrade },
+      weeklyPrevCloseOzInput = o.optString("weeklyPrevCloseOzInput", ""),
+      weeklyPrevCloseAuto = o.optBoolean("weeklyPrevCloseAuto", true),
+      cmpGradeVal = if (rawCmpGrade in allowedGrades) rawCmpGrade else metal.defaultCmpGrade,
       wtInput = o.optString("wtInput", ""),
       weightUnit = enumValueOr(o.optString("weightUnit"), WeightUnit.GRAM),
-      gradeVal = o.optString("gradeVal").ifBlank { metal.defaultGrade },
+      gradeVal = if (rawPieceGrade in allowedGrades) rawPieceGrade else metal.defaultGrade,
       makingFeeInput = o.optString("makingFeeInput", ""),
       makingType = enumValueOr(o.optString("makingType"), MakingType.PER_GRAM),
       makingCurrency = enumValueOr(o.optString("makingCurrency"), MakingCurrency.USD),
-      taxInput = o.optString("taxInput", ""),
+      spreadInput = o.optString("spreadInput", ""),
+      spreadMode = enumValueOr(o.optString("spreadMode"), SpreadMode.PERCENT),
+      spreadScope = enumValueOr(o.optString("spreadScope"), MakingType.PER_GRAM),
+      spreadCurrency = enumValueOr(o.optString("spreadCurrency"), MakingCurrency.USD),
       budgetInput = o.optString("budgetInput", ""),
       budgetCurrency = enumValueOr(o.optString("budgetCurrency"), MakingCurrency.IQD),
       dayKey = o.optString("dayKey", ""),
@@ -935,10 +1024,14 @@ class MetalPriceRepository(private val context: Context) {
       highOz = o.optDouble("highOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       lowOz = o.optDouble("lowOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       lastSeenOz = o.optDouble("lastSeenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      marketBidUsd = o.optDouble("marketBidUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      marketAskUsd = o.optDouble("marketAskUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       series = series,
       weekKey = o.optString("weekKey", ""),
       weeklyOpenOz = o.optDouble("weeklyOpenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       weeklyPrevCloseOz = o.optDouble("weeklyPrevCloseOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      weeklyHighOz = o.optDouble("weeklyHighOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+      weeklyLowOz = o.optDouble("weeklyLowOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       weeklySeries = weeklySeries,
       weeklyHistorySource = o.optString("weeklyHistorySource", ""),
       weeklyHistorySyncedAtMs = o.optLong("weeklyHistorySyncedAtMs", 0L),

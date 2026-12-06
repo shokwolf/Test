@@ -145,6 +145,24 @@ object MarketTimeUtils {
   }
 
   /**
+   * Like [getTradingSessionKey], except weekend market closure times (Friday 22:00 UTC through
+   * Sunday 21:59 UTC, which map to Saturday/Sunday under UTC+2) snap back to Friday's session key
+   * so closed-weekend polls preserve Friday's Open / High / Low and Thursday's Prior Close.
+   */
+  fun getActiveTradingSessionKey(nowMs: Long = System.currentTimeMillis()): String {
+    val cal = Calendar.getInstance(utcTz)
+    cal.timeInMillis = nowMs + 2L * 3600_000L
+    when (cal.get(Calendar.DAY_OF_WEEK)) {
+      Calendar.SATURDAY -> cal.add(Calendar.DAY_OF_MONTH, -1)
+      Calendar.SUNDAY -> cal.add(Calendar.DAY_OF_MONTH, -2)
+    }
+    val year = cal.get(Calendar.YEAR)
+    val month = cal.get(Calendar.MONTH) + 1
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    return String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+  }
+
+  /**
    * Global 24/5 metals trading week starts Sunday 22:00 UTC (Monday 01:00 AM Baghdad).
    * Returns the Monday date (YYYY-MM-DD) anchoring that trading week.
    */

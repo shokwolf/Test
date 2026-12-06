@@ -33,16 +33,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +83,8 @@ import com.example.model.MetalType
 import com.example.model.PieceBreakdownUi
 import com.example.model.ReverseBudgetResult
 import com.example.model.SavedValuationItem
+import com.example.model.SpreadMode
+import com.example.model.TROY_OUNCE_GRAMS
 import com.example.model.WeightChipSpec
 import com.example.model.WeightUnit
 import com.example.ui.theme.GoldAccent
@@ -93,12 +94,16 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.SplashNavy
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.TrendDown
+import com.example.ui.theme.TrendDownBg
+import com.example.ui.theme.TrendDownBorder
 import com.example.ui.theme.TrendUp
 import com.example.ui.theme.TrendUpBg
+import com.example.ui.theme.TrendUpBorder
 
 @Composable
 fun IngotOunceInputCard(
   metal: MetalType,
+  metalState: MetalState = MetalState(),
   ozInput: String,
   fxRate: Double? = null,
   autoSync: Boolean,
@@ -113,12 +118,40 @@ fun IngotOunceInputCard(
   val ozIqdText = if (parsedOz != null && validFx != null) {
     "${MarketTimeUtils.formatNumber(parsedOz * validFx, 0)} د.ع"
   } else null
-  val stampText = if (metal == MetalType.GOLD) "AU 999.9 FINE GOLD" else "AG 999.9 FINE SILVER"
+  val stampText = if (metal == MetalType.GOLD) "◆ AU 999.9 FINE GOLD" else "◆ AG 999.9 FINE SILVER"
   val badgeText = when {
     !isOnline && ozInput.isNotBlank() -> "من الكاش"
     autoSync -> "مباشر (${pollSec}ث)"
     else -> "وضع يدوي"
   }
+
+  // Compute indicative Ounce Bid / Mid / Ask from user spread or live market BBO feed
+  val spInputVal = MarketTimeUtils.parseNonNegative(metalState.spreadInput)
+  val userSpreadOzUsd = if (parsedOz != null && spInputVal != null && spInputVal > 0.0) {
+    when (metalState.spreadMode) {
+      SpreadMode.PERCENT -> parsedOz * (spInputVal / 100.0)
+      SpreadMode.AMOUNT -> {
+        val rawUsd = if (metalState.spreadCurrency == MakingCurrency.USD) {
+          spInputVal
+        } else {
+          validFx?.let { spInputVal / it } ?: 0.0
+        }
+        if (metalState.spreadScope == MakingType.PER_GRAM) rawUsd * TROY_OUNCE_GRAMS else rawUsd
+      }
+    }
+  } else 0.0
+
+  val ozAskUsd = when {
+    parsedOz != null && userSpreadOzUsd > 0.0 -> (parsedOz + userSpreadOzUsd)
+    metalState.marketAskUsd != null -> metalState.marketAskUsd
+    else -> null
+  }
+  val ozBidUsd = when {
+    parsedOz != null && userSpreadOzUsd > 0.0 -> (parsedOz - userSpreadOzUsd).coerceAtLeast(0.0)
+    metalState.marketBidUsd != null -> metalState.marketBidUsd
+    else -> null
+  }
+  val ozDec = if (metal == MetalType.SILVER) 3 else 2
 
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -138,40 +171,41 @@ fun IngotOunceInputCard(
         modifier = Modifier
           .clip(RoundedCornerShape(999.dp))
           .background(if (!isOnline && ozInput.isNotBlank()) StatusWarning.copy(alpha = 0.16f) else palette.accentTint)
+          .border(1.dp, (if (!isOnline && ozInput.isNotBlank()) StatusWarning else palette.accent).copy(alpha = 0.4f), RoundedCornerShape(999.dp))
           .padding(horizontal = 10.dp, vertical = 3.dp),
       ) {
         Text(
           text = badgeText,
           style = MaterialTheme.typography.labelSmall,
-          color = if (!isOnline && ozInput.isNotBlank()) StatusWarning else palette.accent,
+          color = if (!isOnline && ozInput.isNotBlank()) StatusWarning else palette.accentHighlight,
         )
       }
     }
 
     // Minted Metallic Bullion Ingot Card
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      val ingotShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+      val ingotShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 76.dp)
-          .shadow(16.dp, ingotShape, ambientColor = palette.accentGlow, spotColor = palette.accentGlow)
+          .heightIn(min = 78.dp)
+          .shadow(18.dp, ingotShape, ambientColor = palette.accentGlow, spotColor = palette.accentGlow)
           .clip(ingotShape)
           .background(Brush.verticalGradient(listOf(palette.ingotTop, palette.ingotMid, palette.ingotBot)))
           .background(
             Brush.linearGradient(
-              colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent, Color.White.copy(alpha = 0.12f)),
+              colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent, Color.White.copy(alpha = 0.16f)),
               start = Offset(0f, 0f),
-              end = Offset(900f, 300f),
+              end = Offset(900f, 320f),
             ),
           )
-          .border(1.2.dp, Color.White.copy(alpha = 0.52f), ingotShape),
+          .border(1.3.dp, Color.White.copy(alpha = 0.58f), ingotShape),
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(start = 12.dp, end = 12.dp, top = 5.dp),
+              .padding(start = 12.dp, end = 12.dp, top = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -182,17 +216,17 @@ fun IngotOunceInputCard(
                 fontSize = 9.sp,
                 letterSpacing = 1.sp,
               ),
-              color = palette.ingotInk.copy(alpha = 0.55f),
+              color = palette.ingotInk.copy(alpha = 0.62f),
               fontWeight = FontWeight.Bold,
             )
             Text(
-              text = "1 TROY OZ",
+              text = "LBMA • 1 TROY OZ ◆",
               style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = MonoFontFamily,
                 fontSize = 9.sp,
                 letterSpacing = 0.8.sp,
               ),
-              color = palette.ingotInk.copy(alpha = 0.5f),
+              color = palette.ingotInk.copy(alpha = 0.55f),
             )
           }
 
@@ -221,7 +255,7 @@ fun IngotOunceInputCard(
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               textStyle = MaterialTheme.typography.displaySmall.copy(
                 fontFamily = MonoFontFamily,
-                fontSize = 29.sp,
+                fontSize = 30.sp,
                 color = palette.ingotInk,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.End,
@@ -237,7 +271,7 @@ fun IngotOunceInputCard(
                     text = "0.00",
                     style = MaterialTheme.typography.displaySmall.copy(
                       fontFamily = MonoFontFamily,
-                      fontSize = 29.sp,
+                      fontSize = 30.sp,
                       color = palette.ingotInk.copy(alpha = 0.35f),
                       textAlign = TextAlign.End,
                     ),
@@ -252,7 +286,7 @@ fun IngotOunceInputCard(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .background(Color.Black.copy(alpha = 0.14f))
+              .background(Color.Black.copy(alpha = 0.15f))
               .padding(horizontal = 12.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -260,16 +294,95 @@ fun IngotOunceInputCard(
             Text(
               text = ozIqdText ?: "أدخل سعر الصرف للعرض بالدينار",
               style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-              color = palette.ingotInk.copy(alpha = if (ozIqdText != null) 0.92f else 0.55f),
+              color = palette.ingotInk.copy(alpha = if (ozIqdText != null) 0.94f else 0.55f),
               fontWeight = FontWeight.Bold,
             )
             Text(
               text = "الأونصة بالدينار",
               style = MaterialTheme.typography.labelSmall,
-              color = palette.ingotInk.copy(alpha = 0.72f),
+              color = palette.ingotInk.copy(alpha = 0.74f),
             )
           }
         }
+      }
+    }
+
+    // Indicative Ounce Bid / Spot / Ask Bullion Strip
+    if (parsedOz != null && (ozAskUsd != null || ozBidUsd != null)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(palette.surface.copy(alpha = 0.88f))
+          .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+          .padding(horizontal = 8.dp, vertical = 7.dp)
+          .testTag("ingot_bid_ask_strip"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        IngotQuoteCol(
+          title = "شراء بالسبريد (Ask)",
+          usd = ozAskUsd?.let { "$${MarketTimeUtils.formatNumber(it, ozDec)}" } ?: "—",
+          iqd = if (ozAskUsd != null && validFx != null) "${MarketTimeUtils.formatNumber(ozAskUsd * validFx, 0)} د.ع" else "",
+          valueColor = TrendUp,
+          modifier = Modifier.weight(1f),
+        )
+        IngotQuoteCol(
+          title = "وسطي فوري (Spot)",
+          usd = "$${MarketTimeUtils.formatNumber(parsedOz, ozDec)}",
+          iqd = ozIqdText ?: "",
+          valueColor = palette.accentHighlight,
+          modifier = Modifier.weight(1f),
+        )
+        IngotQuoteCol(
+          title = "استرداد / بيع (Bid)",
+          usd = ozBidUsd?.let { "$${MarketTimeUtils.formatNumber(it, ozDec)}" } ?: "—",
+          iqd = if (ozBidUsd != null && validFx != null) "${MarketTimeUtils.formatNumber(ozBidUsd * validFx, 0)} د.ع" else "",
+          valueColor = TrendDown,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun IngotQuoteCol(
+  title: String,
+  usd: String,
+  iqd: String,
+  valueColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalCalcPalette.current
+  Column(
+    modifier = modifier
+      .clip(RoundedCornerShape(8.dp))
+      .background(palette.cardInner.copy(alpha = 0.8f))
+      .padding(horizontal = 5.dp, vertical = 5.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(1.dp),
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+      color = palette.textMuted,
+      textAlign = TextAlign.Center,
+    )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Text(
+        text = usd,
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily, fontSize = 11.sp),
+        color = valueColor,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+      )
+      if (iqd.isNotEmpty()) {
+        Text(
+          text = iqd,
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 8.5.sp),
+          color = palette.textMuted,
+          textAlign = TextAlign.Center,
+        )
       }
     }
   }
@@ -292,7 +405,6 @@ fun ExchangeRateCard(
 ) {
   val palette = LocalCalcPalette.current
   val haptics = LocalHapticFeedback.current
-  var dropdownExpanded by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -303,70 +415,26 @@ fun ExchangeRateCard(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = "سعر صرف الدولار بالدينار العراقي (مشترك)",
-        style = MaterialTheme.typography.bodySmall,
-        color = palette.textMuted,
-      )
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(999.dp))
-          .background(palette.accentTint)
-          .padding(horizontal = 9.dp, vertical = 2.dp),
-      ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-          text = fxSource.badge,
-          style = MaterialTheme.typography.labelSmall,
-          color = palette.accent,
+          text = "سعر صرف الدولار بالدينار العراقي (مشترك)",
+          style = MaterialTheme.typography.bodySmall,
+          color = palette.textMuted,
         )
-      }
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Box(modifier = Modifier.weight(1f)) {
-        Row(
+        Box(
           modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.surface)
-            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-            .clickable { dropdownExpanded = true }
-            .testTag("fx_source_dropdown")
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.accentTint)
+            .padding(horizontal = 9.dp, vertical = 2.dp),
         ) {
           Text(
-            text = fxSource.title,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.textPrimary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
+            text = fxSource.badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.accent,
           )
-          Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "مصدر سعر الصرف", tint = palette.textMuted)
-        }
-        DropdownMenu(
-          expanded = dropdownExpanded,
-          onDismissRequest = { dropdownExpanded = false },
-          modifier = Modifier.background(palette.surface),
-        ) {
-          FxSource.entries.forEach { src ->
-            DropdownMenuItem(
-              text = { Text(text = src.title, color = palette.textPrimary) },
-              onClick = {
-                dropdownExpanded = false
-                onFxSourceChange(src)
-              },
-            )
-          }
         }
       }
-
+      Spacer(Modifier.width(8.dp))
       Box(
         modifier = Modifier
           .heightIn(min = 48.dp)
@@ -386,6 +454,48 @@ fun ExchangeRateCard(
           style = MaterialTheme.typography.labelMedium,
           color = if (fxAuto) TrendUp else palette.textPrimary,
         )
+      }
+    }
+
+    // Inline FX Source Pills (Zero PopupWindow)
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      FxSource.entries.forEach { src ->
+        val selected = fxSource == src
+        val shortTitle = when (src) {
+          FxSource.MARKET -> "السوق (الكفاح)"
+          FxSource.FX_API -> "مؤشر الفوركس"
+          FxSource.OFFICIAL -> "الرسمي (CBI)"
+          FxSource.MANUAL -> "يدوي مخصص"
+        }
+        Box(
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.accentTint else palette.surface)
+            .border(
+              width = if (selected) 1.3.dp else 1.dp,
+              color = if (selected) palette.accent else palette.border,
+              shape = RoundedCornerShape(10.dp),
+            )
+            .clickable {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onFxSourceChange(src)
+            }
+            .testTag("fx_source_${src.name.lowercase()}")
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = shortTitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) palette.accentHighlight else palette.textPrimary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+          )
+        }
       }
     }
 
@@ -736,7 +846,10 @@ fun PieceCalculatorCard(
   onMakingFeeChange: (String) -> Unit,
   onMakingTypeChange: (MakingType) -> Unit,
   onMakingCurrencyChange: (MakingCurrency) -> Unit,
-  onTaxChange: (String) -> Unit,
+  onSpreadInputChange: (String) -> Unit = {},
+  onSpreadModeChange: (SpreadMode) -> Unit = {},
+  onSpreadScopeChange: (MakingType) -> Unit = {},
+  onSpreadCurrencyChange: (MakingCurrency) -> Unit = {},
   onCopyInvoice: () -> Unit,
   onShareInvoice: () -> Unit,
   onSaveValuation: () -> Unit,
@@ -744,19 +857,17 @@ fun PieceCalculatorCard(
 ) {
   val palette = LocalCalcPalette.current
   val haptics = LocalHapticFeedback.current
-  var gradeMenu by remember { mutableStateOf(false) }
-  var unitMenu by remember { mutableStateOf(false) }
-  var mkTypeMenu by remember { mutableStateOf(false) }
-  var mkCurrMenu by remember { mutableStateOf(false) }
-
-  val selectedGrade = metal.grades.find { it.value == metalState.gradeVal } ?: metal.grades.first()
 
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp))
-      .background(palette.surface.copy(alpha = 0.65f))
-      .border(1.2.dp, palette.accent, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp))
+      .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
+      .background(
+        Brush.verticalGradient(
+          listOf(palette.elevated.copy(alpha = 0.92f), palette.cardInner.copy(alpha = 0.92f)),
+        ),
+      )
+      .border(1.3.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -767,45 +878,91 @@ fun PieceCalculatorCard(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      // Inline 5-Grade Karat / Purity Selector Pills (Zero PopupWindow)
+      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(text = metal.gradeLabel, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
-        Box {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .background(palette.surface)
-              .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-              .clickable { gradeMenu = true }
-              .testTag("piece_grade_dropdown")
-              .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(text = selectedGrade.optionLabel, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
-            Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "اختيار العيار", tint = palette.textMuted)
-          }
-          DropdownMenu(
-            expanded = gradeMenu,
-            onDismissRequest = { gradeMenu = false },
-            modifier = Modifier.background(palette.surface),
-          ) {
-            metal.grades.forEach { g ->
-              DropdownMenuItem(
-                text = { Text(text = g.optionLabel, color = palette.textPrimary) },
-                onClick = {
-                  gradeMenu = false
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          metal.grades.forEach { g ->
+            val selected = g.value == metalState.gradeVal
+            val pctDecimals = if (g.value == "999.9") 2 else 1
+            val pctLabel = "${MarketTimeUtils.formatNumber(g.purity * 100.0, pctDecimals)}%"
+            Column(
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (selected) palette.accentTint else palette.surface)
+                .border(
+                  width = if (selected) 1.5.dp else 1.dp,
+                  color = if (selected) palette.accent else palette.border,
+                  shape = RoundedCornerShape(11.dp),
+                )
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onGradeChange(g.value)
-                },
+                }
+                .testTag("piece_grade_pill_${g.value}")
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+            ) {
+              Text(
+                text = g.shortOpt,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) palette.accentHighlight else palette.textPrimary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+              )
+              Text(
+                text = pctLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 9.5.sp),
+                color = if (selected) palette.accent else palette.textMuted,
               )
             }
           }
         }
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      // Weight Unit Pills + Weight Numeric Input
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = "الوزن والوحدة", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          WeightUnit.entries.forEach { u ->
+            val selected = metalState.weightUnit == u
+            Box(
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (selected) palette.accentTint else palette.surface)
+                .border(
+                  width = if (selected) 1.3.dp else 1.dp,
+                  color = if (selected) palette.accent else palette.border,
+                  shape = RoundedCornerShape(9.dp),
+                )
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onWeightUnitChange(u)
+                }
+                .testTag("weight_unit_pill_${u.name.lowercase()}")
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = u.shortLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) palette.accentHighlight else palette.textPrimary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+        }
+
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
           Row(
             modifier = Modifier
@@ -816,38 +973,19 @@ fun PieceCalculatorCard(
               .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Box {
-              Row(
-                modifier = Modifier
-                  .heightIn(min = 50.dp)
-                  .background(palette.border.copy(alpha = 0.5f))
-                  .clickable { unitMenu = true }
-                  .testTag("weight_unit_dropdown")
-                  .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = metalState.weightUnit.fullLabel,
-                  style = MaterialTheme.typography.labelMedium,
-                  color = palette.accent,
-                )
-                Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "وحدة الوزن", tint = palette.accent)
-              }
-              DropdownMenu(
-                expanded = unitMenu,
-                onDismissRequest = { unitMenu = false },
-                modifier = Modifier.background(palette.surface),
-              ) {
-                WeightUnit.entries.forEach { u ->
-                  DropdownMenuItem(
-                    text = { Text(text = u.fullLabel, color = palette.textPrimary) },
-                    onClick = {
-                      unitMenu = false
-                      onWeightUnitChange(u)
-                    },
-                  )
-                }
-              }
+            Box(
+              modifier = Modifier
+                .heightIn(min = 50.dp)
+                .background(palette.border.copy(alpha = 0.45f))
+                .padding(horizontal = 12.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = metalState.weightUnit.fullLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.accent,
+                fontWeight = FontWeight.Bold,
+              )
             }
             BasicTextField(
               value = metalState.wtInput,
@@ -885,6 +1023,7 @@ fun PieceCalculatorCard(
       }
     }
 
+    // Quick Weight Presets
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -913,125 +1052,106 @@ fun PieceCalculatorCard(
       }
     }
 
-    HorizontalDivider(color = palette.border)
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = "أجور المصنعية / الصياغة", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
-        Row(
+    // Live Simultaneous Multi-Unit Weight Converter Strip
+    if (breakdown.unitEquivalents.isNotEmpty()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(palette.cardInner.copy(alpha = 0.85f))
+          .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+          .padding(9.dp)
+          .testTag("unit_equivalents_strip"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = "تحويل الوزن الفوري بين جميع الوحدات",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+          color = palette.accent,
+          fontWeight = FontWeight.Bold,
+        )
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Box(modifier = Modifier.weight(0.95f)) {
+          breakdown.unitEquivalents.forEach { eq ->
+            val activeUnit = eq.unit == metalState.weightUnit
             Row(
               modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                .clickable { mkTypeMenu = true }
-                .testTag("making_type_dropdown")
-                .padding(horizontal = 10.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(text = metalState.makingType.label, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
-              Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "نوع المصنعية", tint = palette.textMuted)
-            }
-            DropdownMenu(
-              expanded = mkTypeMenu,
-              onDismissRequest = { mkTypeMenu = false },
-              modifier = Modifier.background(palette.surface),
-            ) {
-              MakingType.entries.forEach { mt ->
-                DropdownMenuItem(
-                  text = { Text(text = mt.label, color = palette.textPrimary) },
-                  onClick = {
-                    mkTypeMenu = false
-                    onMakingTypeChange(mt)
-                  },
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (activeUnit) palette.accentTint else palette.surface.copy(alpha = 0.9f))
+                .border(
+                  width = 1.dp,
+                  color = if (activeUnit) palette.accent.copy(alpha = 0.6f) else palette.border.copy(alpha = 0.7f),
+                  shape = RoundedCornerShape(8.dp),
                 )
-              }
-            }
-          }
-
-          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-              modifier = Modifier
-                .weight(1.35f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Box {
-                Row(
-                  modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .background(palette.border.copy(alpha = 0.45f))
-                    .clickable { mkCurrMenu = true }
-                    .testTag("making_currency_dropdown")
-                    .padding(horizontal = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(text = metalState.makingCurrency.symbol, style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                  Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "عملة المصنعية", tint = palette.accent)
-                }
-                DropdownMenu(
-                  expanded = mkCurrMenu,
-                  onDismissRequest = { mkCurrMenu = false },
-                  modifier = Modifier.background(palette.surface),
-                ) {
-                  MakingCurrency.entries.forEach { mc ->
-                    DropdownMenuItem(
-                      text = { Text(text = mc.symbol, color = palette.textPrimary) },
-                      onClick = {
-                        mkCurrMenu = false
-                        onMakingCurrencyChange(mc)
-                      },
-                    )
-                  }
-                }
-              }
-              BasicTextField(
-                value = metalState.makingFeeInput,
-                onValueChange = onMakingFeeChange,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                textStyle = MaterialTheme.typography.titleMedium.copy(
-                  fontFamily = MonoFontFamily,
-                  color = palette.textPrimary,
-                  textAlign = TextAlign.End,
-                ),
-                cursorBrush = SolidColor(palette.accent),
-                modifier = Modifier
-                  .weight(1f)
-                  .padding(horizontal = 10.dp, vertical = 10.dp)
-                  .testTag("making_fee_input"),
-                decorationBox = { inner ->
-                  if (metalState.makingFeeInput.isEmpty()) {
-                    Text(
-                      text = "0",
-                      style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = MonoFontFamily,
-                        color = palette.textMuted.copy(alpha = 0.45f),
-                        textAlign = TextAlign.End,
-                      ),
-                      modifier = Modifier.fillMaxWidth(),
-                    )
-                  }
-                  inner()
-                },
+              Text(
+                text = eq.valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = if (activeUnit) palette.accentHighlight else palette.textPrimary,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = eq.shortLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = if (activeUnit) palette.accent else palette.textMuted,
               )
             }
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = "الضريبة (%)", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+    HorizontalDivider(color = palette.border)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      // Making Fee (Inline Pills + Dual Currency Input)
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(text = "أجور المصنعية / الصياغة", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+          Row(
+            modifier = Modifier
+              .clip(RoundedCornerShape(9.dp))
+              .background(palette.surface)
+              .border(1.dp, palette.border, RoundedCornerShape(9.dp))
+              .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            MakingType.entries.forEach { mt ->
+              val selected = metalState.makingType == mt
+              Box(
+                modifier = Modifier
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(7.dp))
+                  .background(if (selected) palette.accentTint else Color.Transparent)
+                  .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onMakingTypeChange(mt)
+                  }
+                  .testTag("making_type_pill_${mt.name.lowercase()}")
+                  .padding(horizontal = 10.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = mt.label,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (selected) palette.accentHighlight else palette.textMuted,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                )
+              }
+            }
+          }
+        }
+
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
           Row(
             modifier = Modifier
@@ -1042,18 +1162,43 @@ fun PieceCalculatorCard(
               .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Box(
+            Row(
               modifier = Modifier
-                .width(52.dp)
-                .heightIn(min = 48.dp)
-                .border(0.5.dp, palette.border),
-              contentAlignment = Alignment.Center,
+                .background(palette.cardInner)
+                .padding(3.dp),
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-              Text(text = "%", style = MaterialTheme.typography.titleMedium, color = palette.accent)
+              MakingCurrency.entries.forEach { mc ->
+                val selected = metalState.makingCurrency == mc
+                Box(
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) palette.accentTint else Color.Transparent)
+                    .then(
+                      if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                      else Modifier,
+                    )
+                    .clickable {
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onMakingCurrencyChange(mc)
+                    }
+                    .testTag("making_currency_pill_${mc.name.lowercase()}")
+                    .padding(horizontal = 12.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = mc.symbol,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) palette.accentHighlight else palette.textMuted,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
             }
             BasicTextField(
-              value = metalState.taxInput,
-              onValueChange = onTaxChange,
+              value = metalState.makingFeeInput,
+              onValueChange = onMakingFeeChange,
               singleLine = true,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               textStyle = MaterialTheme.typography.titleMedium.copy(
@@ -1065,9 +1210,9 @@ fun PieceCalculatorCard(
               modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
-                .testTag("tax_percent_input"),
+                .testTag("making_fee_input"),
               decorationBox = { inner ->
-                if (metalState.taxInput.isEmpty()) {
+                if (metalState.makingFeeInput.isEmpty()) {
                   Text(
                     text = "0",
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -1084,6 +1229,243 @@ fun PieceCalculatorCard(
           }
         }
       }
+
+      // Spread (Buy/Sell Margin: % or Fixed USD/IQD — zero DropdownMenu)
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(palette.cardInner.copy(alpha = 0.72f))
+          .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+          .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "الهامش السعري: البيع والشراء (السبريد)",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.accentHighlight,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = metalState.spreadMode.shortLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textMuted,
+          )
+        }
+
+        // Toggle: Percentage (%) vs Fixed Numerical Amount ($ / IQD)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          SpreadMode.entries.forEach { mode ->
+            val selected = metalState.spreadMode == mode
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (selected) palette.accentTint else Color.Transparent)
+                .then(
+                  if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(7.dp))
+                  else Modifier,
+                )
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onSpreadModeChange(mode)
+                }
+                .testTag("spread_mode_${mode.name.lowercase()}")
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = mode.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) palette.accentHighlight else palette.textMuted,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+        }
+
+        if (metalState.spreadMode == SpreadMode.PERCENT) {
+          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.border, RoundedCornerShape(11.dp)),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier = Modifier
+                  .width(52.dp)
+                  .heightIn(min = 48.dp)
+                  .border(0.5.dp, palette.border),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(text = "%", style = MaterialTheme.typography.titleMedium, color = palette.accent)
+              }
+              BasicTextField(
+                value = metalState.spreadInput,
+                onValueChange = onSpreadInputChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  color = palette.textPrimary,
+                  textAlign = TextAlign.End,
+                ),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier
+                  .weight(1f)
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("spread_input"),
+                decorationBox = { inner ->
+                  if (metalState.spreadInput.isEmpty()) {
+                    Text(
+                      text = "0",
+                      style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = MonoFontFamily,
+                        color = palette.textMuted.copy(alpha = 0.45f),
+                        textAlign = TextAlign.End,
+                      ),
+                      modifier = Modifier.fillMaxWidth(),
+                    )
+                  }
+                  inner()
+                },
+              )
+            }
+          }
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                .padding(2.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              MakingType.entries.forEach { st ->
+                val selected = metalState.spreadScope == st
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) palette.accentTint else Color.Transparent)
+                    .clickable {
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onSpreadScopeChange(st)
+                    }
+                    .testTag("spread_scope_pill_${st.name.lowercase()}")
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = st.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) palette.accentHighlight else palette.textMuted,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  )
+                }
+              }
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(11.dp))
+                  .background(palette.surface)
+                  .border(1.dp, palette.border, RoundedCornerShape(11.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  modifier = Modifier
+                    .background(palette.cardInner)
+                    .padding(3.dp),
+                  horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  MakingCurrency.entries.forEach { sc ->
+                    val selected = metalState.spreadCurrency == sc
+                    Box(
+                      modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) palette.accentTint else Color.Transparent)
+                        .then(
+                          if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                          else Modifier,
+                        )
+                        .clickable {
+                          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                          onSpreadCurrencyChange(sc)
+                        }
+                        .testTag("spread_currency_pill_${sc.name.lowercase()}")
+                        .padding(horizontal = 12.dp),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = sc.symbol,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) palette.accentHighlight else palette.textMuted,
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
+                  }
+                }
+                BasicTextField(
+                  value = metalState.spreadInput,
+                  onValueChange = onSpreadInputChange,
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                  textStyle = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = MonoFontFamily,
+                    color = palette.textPrimary,
+                    textAlign = TextAlign.End,
+                  ),
+                  cursorBrush = SolidColor(palette.accent),
+                  modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .testTag("spread_input"),
+                  decorationBox = { inner ->
+                    if (metalState.spreadInput.isEmpty()) {
+                      Text(
+                        text = "0",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                          fontFamily = MonoFontFamily,
+                          color = palette.textMuted.copy(alpha = 0.45f),
+                          textAlign = TextAlign.End,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    }
+                    inner()
+                  },
+                )
+              }
+            }
+          }
+        }
+      }
     }
 
     Row(
@@ -1097,26 +1479,53 @@ fun PieceCalculatorCard(
         modifier = Modifier.weight(1f),
       )
       StageBox(
-        title = "السعر بعد المصنعية (قبل الضريبة)",
+        title = "بعد المصنعية",
         usd = breakdown.postUsdText,
         iqd = breakdown.postIqdText,
         modifier = Modifier.weight(1f),
       )
     }
 
+    // Buy (Ask w/ Spread) vs Sellback / Redemption (Bid) when Spread is configured
+    if (breakdown.hasSpread) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        StageBox(
+          title = "سعر الشراء + السبريد (Ask)",
+          usd = breakdown.askWithSpreadUsdText,
+          iqd = breakdown.askWithSpreadIqdText,
+          borderColor = TrendUpBorder,
+          bgColor = TrendUpBg,
+          valueColor = TrendUp,
+          modifier = Modifier.weight(1f),
+        )
+        StageBox(
+          title = "سعر البيع / الاسترداد (Bid)",
+          usd = breakdown.bidTotalUsdText,
+          iqd = breakdown.bidTotalIqdText,
+          borderColor = TrendDownBorder,
+          bgColor = TrendDownBg,
+          valueColor = TrendDown,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
     // Grand Total Hero Card
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(14.dp))
-        .background(Brush.verticalGradient(listOf(palette.accentTint, palette.surface.copy(alpha = 0.94f))))
-        .border(1.5.dp, palette.accent, RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(16.dp))
+        .background(Brush.verticalGradient(listOf(palette.accentTint, palette.surface.copy(alpha = 0.96f))))
+        .border(1.5.dp, palette.accent, RoundedCornerShape(16.dp))
         .padding(16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Text(
-        text = breakdown.totalLabel,
+        text = if (breakdown.hasSpread) "${breakdown.totalLabel} — Ask" else breakdown.totalLabel,
         style = MaterialTheme.typography.labelLarge,
         color = palette.accent,
         textAlign = TextAlign.Center,
@@ -1143,7 +1552,7 @@ fun PieceCalculatorCard(
         )
       }
 
-      if (breakdown.pureGramsText != null || breakdown.makingDetailText != null || breakdown.taxDetailText != null) {
+      if (breakdown.pureGramsText != null || breakdown.makingDetailText != null || breakdown.spreadDetailText != null) {
         HorizontalDivider(color = palette.border.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
         Column(
           modifier = Modifier.fillMaxWidth(),
@@ -1155,11 +1564,21 @@ fun PieceCalculatorCard(
           if (breakdown.pureGramsLabel != null && breakdown.pureGramsText != null) {
             BreakdownRow(label = breakdown.pureGramsLabel, value = breakdown.pureGramsText)
           }
+          breakdown.fineOzText?.let {
+            BreakdownRow(label = "الأونصة الخالصة (المعيار العالمي):", value = it)
+          }
+          breakdown.mithqalEqText?.let {
+            BreakdownRow(label = "المعادل بالمثقال العراقي:", value = it)
+          }
           breakdown.makingDetailText?.let {
             BreakdownRow(label = "أجور المصنعية:", value = it)
           }
-          if (breakdown.taxDetailLabel != null && breakdown.taxDetailText != null) {
-            BreakdownRow(label = breakdown.taxDetailLabel, value = breakdown.taxDetailText)
+          if (breakdown.spreadDetailLabel != null && breakdown.spreadDetailText != null) {
+            BreakdownRow(label = breakdown.spreadDetailLabel, value = breakdown.spreadDetailText)
+          }
+          if (breakdown.hasSpread && breakdown.bidTotalUsdText != "—") {
+            val bidLine = if (breakdown.bidTotalIqdText.isNotEmpty()) "${breakdown.bidTotalUsdText} (${breakdown.bidTotalIqdText})" else breakdown.bidTotalUsdText
+            BreakdownRow(label = "سعر الاسترداد الصافي (Bid):", value = bidLine)
           }
         }
       }
@@ -1263,6 +1682,7 @@ fun PieceCalculatorCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReverseBudgetCard(
   metal: MetalType,
@@ -1273,7 +1693,7 @@ fun ReverseBudgetCard(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalCalcPalette.current
-  var currMenu by remember { mutableStateOf(false) }
+  val haptics = LocalHapticFeedback.current
   val grade = metal.grades.find { it.value == metalState.gradeVal } ?: metal.grades.first()
 
   Column(
@@ -1302,7 +1722,7 @@ fun ReverseBudgetCard(
           color = palette.textPrimary,
         )
         Text(
-          text = "يحسب الوزن التقريبي لـ ${grade.shortOpt} شامل المصنعية والضريبة المحددة أعلاه.",
+          text = "يحسب الوزن التقريبي لـ ${grade.shortOpt} شامل المصنعية والسبريد المحددة في حاسبة القطعة.",
           style = MaterialTheme.typography.labelSmall,
           color = palette.textMuted,
         )
@@ -1319,31 +1739,36 @@ fun ReverseBudgetCard(
           .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Box {
-          Row(
-            modifier = Modifier
-              .heightIn(min = 48.dp)
-              .background(palette.border.copy(alpha = 0.45f))
-              .clickable { currMenu = true }
-              .testTag("budget_currency_dropdown")
-              .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(text = metalState.budgetCurrency.symbol, style = MaterialTheme.typography.labelLarge, color = palette.accent)
-            Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = "عملة الميزانية", tint = palette.accent)
-          }
-          DropdownMenu(
-            expanded = currMenu,
-            onDismissRequest = { currMenu = false },
-            modifier = Modifier.background(palette.surface),
-          ) {
-            MakingCurrency.entries.forEach { c ->
-              DropdownMenuItem(
-                text = { Text(text = c.symbol, color = palette.textPrimary) },
-                onClick = {
-                  currMenu = false
+        Row(
+          modifier = Modifier
+            .background(palette.surface)
+            .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          MakingCurrency.entries.forEach { c ->
+            val selected = metalState.budgetCurrency == c
+            Box(
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) palette.accentTint else Color.Transparent)
+                .then(
+                  if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                  else Modifier,
+                )
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   onBudgetCurrencyChange(c)
-                },
+                }
+                .testTag("budget_currency_pill_${c.name.lowercase()}")
+                .padding(horizontal = 12.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = c.symbol,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) palette.accentHighlight else palette.textMuted,
+                fontWeight = FontWeight.Bold,
               )
             }
           }
@@ -1381,6 +1806,41 @@ fun ReverseBudgetCard(
       }
     }
 
+    // Quick Budget Presets
+    val presets = if (metalState.budgetCurrency == MakingCurrency.IQD) {
+      listOf("500000" to "500 ألف د.ع", "1000000" to "1 مليون د.ع", "5000000" to "5 مليون د.ع")
+    } else {
+      listOf("250" to "$250", "500" to "$500", "1000" to "$1,000")
+    }
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      presets.forEach { (amount, label) ->
+        val active = metalState.budgetInput == amount
+        Box(
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) palette.accentTint else palette.cardInner)
+            .border(1.dp, if (active) palette.accent else palette.border, RoundedCornerShape(999.dp))
+            .clickable {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onBudgetChange(amount)
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) palette.accentHighlight else palette.textMuted,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+          )
+        }
+      }
+    }
+
     if (result.needsFxWarning) {
       Text(
         text = "أدخل سعر صرف الدولار لتحويل الميزانية بالدينار العراقي.",
@@ -1389,7 +1849,7 @@ fun ReverseBudgetCard(
       )
     } else if (result.isBelowFixedMakingFee) {
       Text(
-        text = "الميزانية أقل من أجور المصنعية الثابتة المحددة.",
+        text = "الميزانية أقل من الأجور الثابتة المحددة (المصنعية / السبريد).",
         style = MaterialTheme.typography.labelSmall,
         color = StatusWarning,
       )
@@ -1569,13 +2029,16 @@ private fun StageBox(
   usd: String,
   iqd: String,
   modifier: Modifier = Modifier,
+  borderColor: Color? = null,
+  bgColor: Color? = null,
+  valueColor: Color? = null,
 ) {
   val palette = LocalCalcPalette.current
   Column(
     modifier = modifier
       .clip(RoundedCornerShape(12.dp))
-      .background(palette.surface)
-      .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+      .background(bgColor ?: palette.surface)
+      .border(1.dp, borderColor ?: palette.border, RoundedCornerShape(12.dp))
       .padding(10.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1585,7 +2048,7 @@ private fun StageBox(
       Text(
         text = usd,
         style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
-        color = palette.textPrimary,
+        color = valueColor ?: palette.textPrimary,
         fontWeight = FontWeight.Bold,
       )
       if (iqd.isNotEmpty()) {
@@ -1669,3 +2132,309 @@ fun SplashScreenOverlay(
     }
   }
 }
+
+enum class CalculatorHubTab(val label: String, val tag: String) {
+  PIECE("حاسبة القطعة", "hub_tab_piece"),
+  BUDGET("بالميزانية", "hub_tab_budget"),
+  TABLE("جدول العيارات", "hub_tab_table"),
+  OUNCE_FX("الأونصة والصرف", "hub_tab_ounce_fx"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UnifiedCalculatorHubCard(
+  activeTab: CalculatorHubTab,
+  onSelectTab: (CalculatorHubTab) -> Unit,
+  activeMetal: MetalType,
+  metalState: MetalState,
+  fxInput: String,
+  fxSource: FxSource,
+  fxAuto: Boolean,
+  fxRate: Double?,
+  fxApiRate: String,
+  goldSilverRatio: Double?,
+  autoSync: Boolean,
+  isOnline: Boolean,
+  pollSec: Int,
+  gramRows: List<GramTableRow>,
+  pieceBreakdown: PieceBreakdownUi,
+  reverseBudgetResult: ReverseBudgetResult,
+  copiedFeedback: Boolean,
+  savedFeedback: Boolean,
+  onOzChange: (String) -> Unit,
+  onFxSourceChange: (FxSource) -> Unit,
+  onToggleFxAuto: () -> Unit,
+  onFxInputChange: (String) -> Unit,
+  onAdjustFxBy: (Double) -> Unit,
+  onApplyQuickFxPreset: (String, FxSource) -> Unit,
+  onSelectGradeFromTable: (String) -> Unit,
+  onGradeChange: (String) -> Unit,
+  onWeightChange: (String) -> Unit,
+  onWeightUnitChange: (WeightUnit) -> Unit,
+  onApplyChip: (WeightChipSpec) -> Unit,
+  onMakingFeeChange: (String) -> Unit,
+  onMakingTypeChange: (MakingType) -> Unit,
+  onMakingCurrencyChange: (MakingCurrency) -> Unit,
+  onSpreadInputChange: (String) -> Unit,
+  onSpreadModeChange: (SpreadMode) -> Unit,
+  onSpreadScopeChange: (MakingType) -> Unit,
+  onSpreadCurrencyChange: (MakingCurrency) -> Unit,
+  onCopyInvoice: () -> Unit,
+  onSaveValuation: () -> Unit,
+  onShareInvoice: () -> Unit,
+  onBudgetChange: (String) -> Unit,
+  onBudgetCurrencyChange: (MakingCurrency) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalCalcPalette.current
+  val haptics = LocalHapticFeedback.current
+  val parsedOz = MarketTimeUtils.parsePositive(metalState.ozInput)
+  val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
+  val ozDec = if (activeMetal == MetalType.SILVER) 3 else 2
+
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(20.dp))
+      .background(
+        Brush.verticalGradient(
+          listOf(palette.elevated.copy(alpha = 0.96f), palette.cardInner.copy(alpha = 0.96f)),
+        ),
+      )
+      .border(
+        width = 1.3.dp,
+        brush = Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.68f), palette.border)),
+        shape = RoundedCornerShape(20.dp),
+      )
+      .padding(13.dp)
+      .testTag("unified_calculator_hub"),
+    verticalArrangement = Arrangement.spacedBy(11.dp),
+  ) {
+    // Hub Header
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Calculate,
+          contentDescription = "مركز حساب الأوزان والأسعار",
+          tint = palette.accentHighlight,
+          modifier = Modifier.size(22.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+          Text(
+            text = "مركز حساب الأوزان وأسعار المعادن",
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.accentHighlight,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "تسعير القطع والتحويل، الميزانية، جدول العيارات، والأونصة وسعر الصرف في مكان واحد",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = palette.textMuted,
+          )
+        }
+      }
+    }
+
+    // Compact Live Reference Strip (always visible, tap jumps to Ounce & FX tab)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(palette.surface.copy(alpha = 0.9f))
+        .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+        .clickable {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectTab(CalculatorHubTab.OUNCE_FX)
+        }
+        .testTag("hub_reference_summary_strip")
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "${activeMetal.symbol}: ${if (parsedOz != null) "$${MarketTimeUtils.formatNumber(parsedOz, ozDec)}" else "—"}",
+              style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
+              color = palette.accentHighlight,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "FX: ${if (validFx != null) "${MarketTimeUtils.formatNumber(validFx, 0)} د.ع" else "—"}",
+              style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+              color = palette.textPrimary,
+              fontWeight = FontWeight.SemiBold,
+            )
+            if (goldSilverRatio != null) {
+              Text(
+                text = "1:${MarketTimeUtils.formatNumber(goldSilverRatio, 1)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                color = palette.accent,
+              )
+            }
+          }
+        }
+        Text(
+          text = "سعر الأونصة المرجعي وسعر الصرف الحالي (${fxSource.badge})",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+          color = palette.textMuted,
+        )
+      }
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+          .clip(RoundedCornerShape(8.dp))
+          .background(palette.accentTint)
+          .padding(horizontal = 8.dp, vertical = 5.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Tune,
+          contentDescription = "تعديل الأونصة وسعر الصرف",
+          tint = palette.accentHighlight,
+          modifier = Modifier.size(14.dp),
+        )
+        Text(
+          text = "تعديل",
+          style = MaterialTheme.typography.labelSmall,
+          color = palette.accentHighlight,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    }
+
+    // 4-Tab Hub Switcher (Zero PopupWindow)
+    FlowRow(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(13.dp))
+        .background(palette.surface)
+        .border(1.dp, palette.border, RoundedCornerShape(13.dp))
+        .padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      CalculatorHubTab.entries.forEach { tab ->
+        val selected = activeTab == tab
+        Box(
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) palette.accentTint else Color.Transparent)
+            .then(
+              if (selected) Modifier.border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+              else Modifier,
+            )
+            .clickable {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onSelectTab(tab)
+            }
+            .testTag(tab.tag)
+            .padding(horizontal = 11.dp, vertical = 10.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) palette.accentHighlight else palette.textMuted,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+          )
+        }
+      }
+    }
+
+    // Active Hub Panel
+    when (activeTab) {
+      CalculatorHubTab.PIECE -> {
+        PieceCalculatorCard(
+          metal = activeMetal,
+          metalState = metalState,
+          breakdown = pieceBreakdown,
+          copiedFeedback = copiedFeedback,
+          savedFeedback = savedFeedback,
+          onGradeChange = onGradeChange,
+          onWeightChange = onWeightChange,
+          onWeightUnitChange = onWeightUnitChange,
+          onApplyChip = onApplyChip,
+          onMakingFeeChange = onMakingFeeChange,
+          onMakingTypeChange = onMakingTypeChange,
+          onMakingCurrencyChange = onMakingCurrencyChange,
+          onSpreadInputChange = onSpreadInputChange,
+          onSpreadModeChange = onSpreadModeChange,
+          onSpreadScopeChange = onSpreadScopeChange,
+          onSpreadCurrencyChange = onSpreadCurrencyChange,
+          onCopyInvoice = onCopyInvoice,
+          onSaveValuation = onSaveValuation,
+          onShareInvoice = onShareInvoice,
+        )
+      }
+
+      CalculatorHubTab.BUDGET -> {
+        ReverseBudgetCard(
+          metal = activeMetal,
+          metalState = metalState,
+          result = reverseBudgetResult,
+          onBudgetChange = onBudgetChange,
+          onBudgetCurrencyChange = onBudgetCurrencyChange,
+        )
+      }
+
+      CalculatorHubTab.TABLE -> {
+        GramRatesTableCard(
+          metal = activeMetal,
+          selectedGradeVal = metalState.gradeVal,
+          rows = gramRows,
+          hasFx = validFx != null,
+          onSelectGrade = { valKey ->
+            onSelectGradeFromTable(valKey)
+            onSelectTab(CalculatorHubTab.PIECE)
+          },
+        )
+      }
+
+      CalculatorHubTab.OUNCE_FX -> {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          IngotOunceInputCard(
+            metal = activeMetal,
+            metalState = metalState,
+            ozInput = metalState.ozInput,
+            fxRate = fxRate,
+            autoSync = autoSync,
+            isOnline = isOnline,
+            pollSec = pollSec,
+            onOzChange = onOzChange,
+          )
+          ExchangeRateCard(
+            fxInput = fxInput,
+            fxSource = fxSource,
+            fxAuto = fxAuto,
+            fxRateParsed = fxRate,
+            fxApiRate = fxApiRate,
+            onFxSourceChange = onFxSourceChange,
+            onToggleFxAuto = onToggleFxAuto,
+            onFxInputChange = onFxInputChange,
+            onAdjustFxBy = onAdjustFxBy,
+            onApplyQuickFxPreset = onApplyQuickFxPreset,
+          )
+          if (goldSilverRatio != null) {
+            GoldSilverRatioCard(ratio = goldSilverRatio)
+          }
+        }
+      }
+    }
+  }
+}
+

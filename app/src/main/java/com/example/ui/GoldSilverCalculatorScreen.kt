@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +46,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -54,18 +57,16 @@ import com.example.BuildConfig
 import com.example.domain.GoldSilverMath
 import com.example.domain.MarketTimeUtils
 import com.example.model.MetalType
+import com.example.ui.components.CalculatorHubTab
 import com.example.ui.components.DailyPerformanceCard
-import com.example.ui.components.ExchangeRateCard
-import com.example.ui.components.GoldSilverRatioCard
-import com.example.ui.components.GramRatesTableCard
-import com.example.ui.components.IngotOunceInputCard
 import com.example.ui.components.LiveSyncBanner
 import com.example.ui.components.MetalSwitcherTabs
-import com.example.ui.components.PieceCalculatorCard
-import com.example.ui.components.ReverseBudgetCard
+import com.example.ui.components.PopularKaratsSpotlightCard
+import com.example.ui.components.QuickJumpBar
 import com.example.ui.components.SavedValuationsCard
 import com.example.ui.components.SplashScreenOverlay
 import com.example.ui.components.TopHeaderBar
+import com.example.ui.components.UnifiedCalculatorHubCard
 import com.example.ui.theme.GoldSilverTheme
 import com.example.ui.theme.LocalCalcPalette
 import com.example.viewmodel.GoldSilverViewModel
@@ -82,6 +83,7 @@ fun GoldSilverCalculatorScreen(
   val metalState = if (activeMetal == MetalType.GOLD) appState.gold else appState.silver
 
   var showSplash by rememberSaveable { mutableStateOf(true) }
+  var activeHubTab by rememberSaveable { mutableStateOf(CalculatorHubTab.PIECE) }
   var copiedFeedback by remember { mutableStateOf(false) }
   var savedFeedback by remember { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
@@ -113,6 +115,10 @@ fun GoldSilverCalculatorScreen(
   val silverOz = remember(appState.silver.ozInput) { MarketTimeUtils.parsePositive(appState.silver.ozInput) }
   val fxRate = remember(appState.fxInput) { MarketTimeUtils.parsePositive(appState.fxInput) }
 
+  val popularKarats = remember(activeMetal, metalState, fxRate) {
+    GoldSilverMath.computePopularKarats(activeMetal, metalState, fxRate)
+  }
+
   val gramRows = remember(activeMetal, metalState, fxRate) {
     GoldSilverMath.computeGramTable(activeMetal, metalState, fxRate)
   }
@@ -126,7 +132,10 @@ fun GoldSilverCalculatorScreen(
     metalState.makingFeeInput,
     metalState.makingType,
     metalState.makingCurrency,
-    metalState.taxInput,
+    metalState.spreadInput,
+    metalState.spreadMode,
+    metalState.spreadScope,
+    metalState.spreadCurrency,
     fxRate,
   ) {
     GoldSilverMath.computePiece(activeMetal, metalState, fxRate)
@@ -139,7 +148,10 @@ fun GoldSilverCalculatorScreen(
     metalState.makingFeeInput,
     metalState.makingType,
     metalState.makingCurrency,
-    metalState.taxInput,
+    metalState.spreadInput,
+    metalState.spreadMode,
+    metalState.spreadScope,
+    metalState.spreadCurrency,
     metalState.budgetInput,
     metalState.budgetCurrency,
     fxRate,
@@ -194,17 +206,37 @@ fun GoldSilverCalculatorScreen(
             .drawBehind {
               drawCircle(
                 brush = Brush.radialGradient(
-                  colors = listOf(palette.accent.copy(alpha = 0.16f), Color.Transparent),
+                  colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
                   center = Offset(size.width * 0.5f, 0f),
-                  radius = size.width * 0.85f,
+                  radius = size.width * 0.92f,
                 ),
               )
               drawCircle(
                 brush = Brush.radialGradient(
-                  colors = listOf(palette.border.copy(alpha = 0.55f), Color.Transparent),
-                  center = Offset(size.width, size.height),
-                  radius = size.width * 0.75f,
+                  colors = listOf(palette.accentHighlight.copy(alpha = 0.08f), Color.Transparent),
+                  center = Offset(size.width * 0.12f, size.height * 0.28f),
+                  radius = size.width * 0.65f,
                 ),
+              )
+              drawCircle(
+                brush = Brush.radialGradient(
+                  colors = listOf(palette.border.copy(alpha = 0.6f), Color.Transparent),
+                  center = Offset(size.width, size.height),
+                  radius = size.width * 0.85f,
+                ),
+              )
+              val lineColor = palette.accent.copy(alpha = 0.045f)
+              drawLine(
+                color = lineColor,
+                start = Offset(0f, size.height * 0.16f),
+                end = Offset(size.width, size.height * 0.04f),
+                strokeWidth = 1.dp.toPx(),
+              )
+              drawLine(
+                color = lineColor,
+                start = Offset(0f, size.height * 0.52f),
+                end = Offset(size.width, size.height * 0.40f),
+                strokeWidth = 1.dp.toPx(),
               )
             },
         ) { innerPadding ->
@@ -261,6 +293,9 @@ fun GoldSilverCalculatorScreen(
 
             if (isExpandedScreen) {
               // Two-pane canonical layout for tablets and wide foldables
+              val leftScrollState = rememberScrollState()
+              val rightScrollState = rememberScrollState()
+
               Row(
                 modifier = Modifier
                   .fillMaxSize()
@@ -272,7 +307,7 @@ fun GoldSilverCalculatorScreen(
                   modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(leftScrollState),
                   verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                   TopHeaderBar(onResetPiece = onResetPieceClick)
@@ -302,6 +337,17 @@ fun GoldSilverCalculatorScreen(
                     onSelectMetal = viewModel::selectMetal,
                   )
 
+                  PopularKaratsSpotlightCard(
+                    metal = activeMetal,
+                    items = popularKarats,
+                    selectedGradeVal = metalState.gradeVal,
+                    onSelectPopularKarat = { gradeVal ->
+                      viewModel.selectGradeFromTable(gradeVal)
+                      activeHubTab = CalculatorHubTab.PIECE
+                      scope.launch { rightScrollState.animateScrollTo(0) }
+                    },
+                  )
+
                   DailyPerformanceCard(
                     activeMetal = activeMetal,
                     metalState = metalState,
@@ -312,37 +358,11 @@ fun GoldSilverCalculatorScreen(
                     isFetchingChartHistory = uiState.isFetchingChartHistory,
                     isOnline = uiState.isOnline,
                     onPrevCloseChange = viewModel::onPrevCloseOzChange,
+                    onWeeklyPrevCloseChange = viewModel::onWeeklyPrevCloseOzChange,
                     onCmpGradeChange = viewModel::onCmpGradeChange,
                     onSelectTimeframe = viewModel::setChartTimeframe,
                     onSelectBaseline = viewModel::setChartBaseline,
                   )
-
-                  IngotOunceInputCard(
-                    metal = activeMetal,
-                    ozInput = metalState.ozInput,
-                    fxRate = fxRate,
-                    autoSync = appState.autoSync,
-                    isOnline = uiState.isOnline,
-                    pollSec = appState.pollSec,
-                    onOzChange = viewModel::onOzInputChange,
-                  )
-
-                  ExchangeRateCard(
-                    fxInput = appState.fxInput,
-                    fxSource = appState.fxSource,
-                    fxAuto = appState.fxAuto,
-                    fxRateParsed = fxRate,
-                    fxApiRate = appState.fxApiRate,
-                    onFxSourceChange = viewModel::onFxSourceChange,
-                    onToggleFxAuto = viewModel::toggleFxAuto,
-                    onFxInputChange = viewModel::onFxInputChange,
-                    onAdjustFxBy = viewModel::adjustFxBy,
-                    onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
-                  )
-
-                  if (goldSilverRatio != null) {
-                    GoldSilverRatioCard(ratio = goldSilverRatio)
-                  }
 
                   Spacer(Modifier.height(16.dp))
                 }
@@ -351,23 +371,35 @@ fun GoldSilverCalculatorScreen(
                   modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rightScrollState),
                   verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                  GramRatesTableCard(
-                    metal = activeMetal,
-                    selectedGradeVal = metalState.gradeVal,
-                    rows = gramRows,
-                    hasFx = fxRate != null,
-                    onSelectGrade = viewModel::selectGradeFromTable,
-                  )
-
-                  PieceCalculatorCard(
-                    metal = activeMetal,
+                  UnifiedCalculatorHubCard(
+                    activeTab = activeHubTab,
+                    onSelectTab = { activeHubTab = it },
+                    activeMetal = activeMetal,
                     metalState = metalState,
-                    breakdown = pieceBreakdown,
+                    fxInput = appState.fxInput,
+                    fxSource = appState.fxSource,
+                    fxAuto = appState.fxAuto,
+                    fxRate = fxRate,
+                    fxApiRate = appState.fxApiRate,
+                    goldSilverRatio = goldSilverRatio,
+                    autoSync = appState.autoSync,
+                    isOnline = uiState.isOnline,
+                    pollSec = appState.pollSec,
+                    gramRows = gramRows,
+                    pieceBreakdown = pieceBreakdown,
+                    reverseBudgetResult = reverseBudgetResult,
                     copiedFeedback = copiedFeedback,
                     savedFeedback = savedFeedback,
+                    onOzChange = viewModel::onOzInputChange,
+                    onFxSourceChange = viewModel::onFxSourceChange,
+                    onToggleFxAuto = viewModel::toggleFxAuto,
+                    onFxInputChange = viewModel::onFxInputChange,
+                    onAdjustFxBy = viewModel::adjustFxBy,
+                    onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
+                    onSelectGradeFromTable = viewModel::selectGradeFromTable,
                     onGradeChange = viewModel::onPieceGradeChange,
                     onWeightChange = viewModel::onWeightInputChange,
                     onWeightUnitChange = viewModel::onWeightUnitChange,
@@ -375,16 +407,13 @@ fun GoldSilverCalculatorScreen(
                     onMakingFeeChange = viewModel::onMakingFeeChange,
                     onMakingTypeChange = viewModel::onMakingTypeChange,
                     onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
-                    onTaxChange = viewModel::onTaxInputChange,
+                    onSpreadInputChange = viewModel::onSpreadInputChange,
+                    onSpreadModeChange = viewModel::onSpreadModeChange,
+                    onSpreadScopeChange = viewModel::onSpreadScopeChange,
+                    onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
                     onCopyInvoice = onCopyInvoiceClick,
                     onSaveValuation = onSaveValuationClick,
                     onShareInvoice = onShareInvoiceClick,
-                  )
-
-                  ReverseBudgetCard(
-                    metal = activeMetal,
-                    metalState = metalState,
-                    result = reverseBudgetResult,
                     onBudgetChange = viewModel::onBudgetInputChange,
                     onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
                   )
@@ -406,15 +435,30 @@ fun GoldSilverCalculatorScreen(
               }
             } else {
               // Single-column layout for handheld phones
+              val scrollState = rememberScrollState()
+              var popularY by remember { mutableFloatStateOf(0f) }
+              var hubY by remember { mutableFloatStateOf(0f) }
+              var perfY by remember { mutableFloatStateOf(0f) }
+              var savedY by remember { mutableFloatStateOf(0f) }
+
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
                   .widthIn(max = 600.dp)
-                  .verticalScroll(rememberScrollState())
+                  .verticalScroll(scrollState)
                   .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
               ) {
                 TopHeaderBar(onResetPiece = onResetPieceClick)
+
+                QuickJumpBar(
+                  onJumpPopular = { scope.launch { scrollState.animateScrollTo(popularY.toInt().coerceAtLeast(0)) } },
+                  onJumpHub = { scope.launch { scrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) } },
+                  onJumpMarket = { scope.launch { scrollState.animateScrollTo(perfY.toInt().coerceAtLeast(0)) } },
+                  onJumpSaved = if (appState.savedValuations.isNotEmpty()) {
+                    { scope.launch { scrollState.animateScrollTo(savedY.toInt().coerceAtLeast(0)) } }
+                  } else null,
+                )
 
                 LiveSyncBanner(
                   connectionMode = uiState.connectionMode,
@@ -441,6 +485,63 @@ fun GoldSilverCalculatorScreen(
                   onSelectMetal = viewModel::selectMetal,
                 )
 
+                PopularKaratsSpotlightCard(
+                  metal = activeMetal,
+                  items = popularKarats,
+                  selectedGradeVal = metalState.gradeVal,
+                  onSelectPopularKarat = { gradeVal ->
+                    viewModel.selectGradeFromTable(gradeVal)
+                    activeHubTab = CalculatorHubTab.PIECE
+                    scope.launch { scrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) }
+                  },
+                  modifier = Modifier.onGloballyPositioned { popularY = it.positionInParent().y },
+                )
+
+                UnifiedCalculatorHubCard(
+                  activeTab = activeHubTab,
+                  onSelectTab = { activeHubTab = it },
+                  activeMetal = activeMetal,
+                  metalState = metalState,
+                  fxInput = appState.fxInput,
+                  fxSource = appState.fxSource,
+                  fxAuto = appState.fxAuto,
+                  fxRate = fxRate,
+                  fxApiRate = appState.fxApiRate,
+                  goldSilverRatio = goldSilverRatio,
+                  autoSync = appState.autoSync,
+                  isOnline = uiState.isOnline,
+                  pollSec = appState.pollSec,
+                  gramRows = gramRows,
+                  pieceBreakdown = pieceBreakdown,
+                  reverseBudgetResult = reverseBudgetResult,
+                  copiedFeedback = copiedFeedback,
+                  savedFeedback = savedFeedback,
+                  onOzChange = viewModel::onOzInputChange,
+                  onFxSourceChange = viewModel::onFxSourceChange,
+                  onToggleFxAuto = viewModel::toggleFxAuto,
+                  onFxInputChange = viewModel::onFxInputChange,
+                  onAdjustFxBy = viewModel::adjustFxBy,
+                  onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
+                  onSelectGradeFromTable = viewModel::selectGradeFromTable,
+                  onGradeChange = viewModel::onPieceGradeChange,
+                  onWeightChange = viewModel::onWeightInputChange,
+                  onWeightUnitChange = viewModel::onWeightUnitChange,
+                  onApplyChip = viewModel::applyWeightChip,
+                  onMakingFeeChange = viewModel::onMakingFeeChange,
+                  onMakingTypeChange = viewModel::onMakingTypeChange,
+                  onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
+                  onSpreadInputChange = viewModel::onSpreadInputChange,
+                  onSpreadModeChange = viewModel::onSpreadModeChange,
+                  onSpreadScopeChange = viewModel::onSpreadScopeChange,
+                  onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
+                  onCopyInvoice = onCopyInvoiceClick,
+                  onSaveValuation = onSaveValuationClick,
+                  onShareInvoice = onShareInvoiceClick,
+                  onBudgetChange = viewModel::onBudgetInputChange,
+                  onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
+                  modifier = Modifier.onGloballyPositioned { hubY = it.positionInParent().y },
+                )
+
                 DailyPerformanceCard(
                   activeMetal = activeMetal,
                   metalState = metalState,
@@ -451,71 +552,11 @@ fun GoldSilverCalculatorScreen(
                   isFetchingChartHistory = uiState.isFetchingChartHistory,
                   isOnline = uiState.isOnline,
                   onPrevCloseChange = viewModel::onPrevCloseOzChange,
+                  onWeeklyPrevCloseChange = viewModel::onWeeklyPrevCloseOzChange,
                   onCmpGradeChange = viewModel::onCmpGradeChange,
                   onSelectTimeframe = viewModel::setChartTimeframe,
                   onSelectBaseline = viewModel::setChartBaseline,
-                )
-
-                IngotOunceInputCard(
-                  metal = activeMetal,
-                  ozInput = metalState.ozInput,
-                  fxRate = fxRate,
-                  autoSync = appState.autoSync,
-                  isOnline = uiState.isOnline,
-                  pollSec = appState.pollSec,
-                  onOzChange = viewModel::onOzInputChange,
-                )
-
-                ExchangeRateCard(
-                  fxInput = appState.fxInput,
-                  fxSource = appState.fxSource,
-                  fxAuto = appState.fxAuto,
-                  fxRateParsed = fxRate,
-                  fxApiRate = appState.fxApiRate,
-                  onFxSourceChange = viewModel::onFxSourceChange,
-                  onToggleFxAuto = viewModel::toggleFxAuto,
-                  onFxInputChange = viewModel::onFxInputChange,
-                  onAdjustFxBy = viewModel::adjustFxBy,
-                  onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
-                )
-
-                if (goldSilverRatio != null) {
-                  GoldSilverRatioCard(ratio = goldSilverRatio)
-                }
-
-                GramRatesTableCard(
-                  metal = activeMetal,
-                  selectedGradeVal = metalState.gradeVal,
-                  rows = gramRows,
-                  hasFx = fxRate != null,
-                  onSelectGrade = viewModel::selectGradeFromTable,
-                )
-
-                PieceCalculatorCard(
-                  metal = activeMetal,
-                  metalState = metalState,
-                  breakdown = pieceBreakdown,
-                  copiedFeedback = copiedFeedback,
-                  savedFeedback = savedFeedback,
-                  onGradeChange = viewModel::onPieceGradeChange,
-                  onWeightChange = viewModel::onWeightInputChange,
-                  onWeightUnitChange = viewModel::onWeightUnitChange,
-                  onApplyChip = viewModel::applyWeightChip,
-                  onMakingFeeChange = viewModel::onMakingFeeChange,
-                  onMakingTypeChange = viewModel::onMakingTypeChange,
-                  onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
-                  onTaxChange = viewModel::onTaxInputChange,
-                  onCopyInvoice = onCopyInvoiceClick,
-                  onSaveValuation = onSaveValuationClick,
-                  onShareInvoice = onShareInvoiceClick,
-                )
-
-                ReverseBudgetCard(
-                  metal = activeMetal,
-                  metalState = metalState,
-                  result = reverseBudgetResult,
-                  onBudgetChange = viewModel::onBudgetInputChange,
-                  onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
+                  modifier = Modifier.onGloballyPositioned { perfY = it.positionInParent().y },
                 )
 
                 SavedValuationsCard(
@@ -526,6 +567,7 @@ fun GoldSilverCalculatorScreen(
                   },
                   onDeleteItem = viewModel::deleteSavedValuation,
                   onClearAll = viewModel::clearSavedValuations,
+                  modifier = Modifier.onGloballyPositioned { savedY = it.positionInParent().y },
                 )
 
                 AppFooterNote(textColor = palette.textMuted)

@@ -42,17 +42,16 @@
       arabicName: "الذهب",
       ozLabel: "سعر أونصة الذهب بالدولار",
       tableTitle: "سعر الغرام لكل عيار",
-      tableHint: "العيارات الأكثر تداولاً مظلّلة مع الفارق مقابل الإغلاق السابق. اضغط على أي عيار لاختياره في الحاسبة.",
+      tableHint: "العيارات المعتمدة (24 و22 و21 و18 و9) مع الفارق مقابل الإغلاق السابق. اضغط على أي عيار لفتحه في الحاسبة.",
       gradeCol: "العيار",
       pieceTitle: "قيمة قطعة ذهب",
       gradeLabel: "العيار",
       pureLabel: "الذهب الخالص (عيار 24):",
-      stamp: "AU 999.9 FINE GOLD",
+      stamp: "◆ AU 999.9 FINE GOLD",
       defaultGrade: "21",
       decimals: 2,
       thresh: 0.005,
-      grades: Array.from({ length: 24 }, (_, idx) => {
-        const k = 24 - idx;
+      grades: [24, 22, 21, 18, 9].map((k) => {
         const pct = ((k / 24) * 100).toFixed(1);
         return {
           value: String(k),
@@ -60,7 +59,7 @@
           shortOpt: `عيار ${k}`,
           optionLabel: `عيار ${k} (${pct}%)`,
           purity: k / 24,
-          hot: [24, 22, 21, 18, 14].includes(k)
+          hot: [24, 22, 21, 18].includes(k)
         };
       }),
       chips: [
@@ -76,23 +75,21 @@
       arabicName: "الفضة",
       ozLabel: "سعر أونصة الفضة بالدولار",
       tableTitle: "سعر الغرام حسب النقاوة",
-      tableHint: "أشهر عيارات الفضة الاستثمارية والمشغولات مع الفارق مقابل الإغلاق السابق. اضغط على أي نقاوة لاختيارها في الحاسبة.",
+      tableHint: "العيارات المعتمدة (999.9 و999 و925 و900 و800) مع الفارق مقابل الإغلاق السابق. اضغط على أي نقاوة لفتحها في الحاسبة.",
       gradeCol: "النقاوة",
       pieceTitle: "قيمة قطعة / سبيكة فضة",
       gradeLabel: "درجة النقاوة",
       pureLabel: "الفضة الخالصة (999):",
-      stamp: "AG 999.9 FINE SILVER",
+      stamp: "◆ AG 999.9 FINE SILVER",
       defaultGrade: "925",
       decimals: 3,
       thresh: 0.0005,
       grades: [
-        { value: "999.9", label: "999.9", shortOpt: "نقاوة 999.9", optionLabel: "999.9 — سبائك فائقة النقاء", purity: 0.9999, hot: false },
+        { value: "999.9", label: "999.9", shortOpt: "نقاوة 999.9", optionLabel: "999.9 — سبائك فائقة النقاء", purity: 0.9999, hot: true },
         { value: "999", label: "999", shortOpt: "نقاوة 999", optionLabel: "999 — فضة خالصة (Fine)", purity: 0.999, hot: true },
-        { value: "958", label: "958", shortOpt: "نقاوة 958", optionLabel: "958 — بريطانيا (Britannia)", purity: 0.958, hot: false },
         { value: "925", label: "925", shortOpt: "نقاوة 925", optionLabel: "925 — إسترليني (Sterling)", purity: 0.925, hot: true },
         { value: "900", label: "900", shortOpt: "نقاوة 900", optionLabel: "900 — مسكوكات / عملات", purity: 0.900, hot: true },
-        { value: "835", label: "835", shortOpt: "نقاوة 835", optionLabel: "835 — مشغولات أوروبية", purity: 0.835, hot: false },
-        { value: "800", label: "800", shortOpt: "نقاوة 800", optionLabel: "800 — فضة تركية / مشغولات", purity: 0.800, hot: true }
+        { value: "800", label: "800", shortOpt: "نقاوة 800", optionLabel: "800 — فضة تركية / مشغولات", purity: 0.800, hot: false }
       ],
       chips: [
         { weight: "10", unit: "GRAM", label: "10 غ" },
@@ -110,6 +107,8 @@
       ozInput: "",
       prevCloseOzInput: "",
       prevCloseAuto: true,
+      weeklyPrevCloseOzInput: "",
+      weeklyPrevCloseAuto: true,
       cmpGradeVal: def,
       wtInput: "",
       weightUnit: "GRAM",
@@ -117,7 +116,10 @@
       makingFeeInput: "",
       makingType: "PER_GRAM",
       makingCurrency: "USD",
-      taxInput: "",
+      spreadInput: "",
+      spreadMode: "PERCENT",
+      spreadScope: "PER_GRAM",
+      spreadCurrency: "USD",
       budgetInput: "",
       budgetCurrency: "IQD",
       dayKey: "",
@@ -125,10 +127,14 @@
       highOz: null,
       lowOz: null,
       lastSeenOz: null,
+      marketBidUsd: null,
+      marketAskUsd: null,
       series: [],
       weekKey: "",
       weeklyOpenOz: null,
       weeklyPrevCloseOz: null,
+      weeklyHighOz: null,
+      weeklyLowOz: null,
       weeklySeries: [],
       weeklyHistorySource: "",
       weeklyHistorySyncedAtMs: 0,
@@ -140,6 +146,8 @@
 
   let appState = {
     activeMetal: "GOLD",
+    activeHubTab: "PIECE",
+    perfScope: "BOTH",
     autoSync: true,
     pollSec: 5,
     chartTimeframe: "LIVE",
@@ -271,6 +279,25 @@
     return `${y}-${m}-${day}`;
   }
 
+  function getActiveTradingSessionKey(nowMs = Date.now()) {
+    const d = new Date(nowMs + 2 * 3600_000);
+    const utcDay = d.getUTCDay(); // 0=Sun .. 6=Sat
+    if (utcDay === 6) d.setUTCDate(d.getUTCDate() - 1);
+    else if (utcDay === 0) d.setUTCDate(d.getUTCDate() - 2);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function isMarketOpenAt(nowMs) {
+    const d = new Date(nowMs);
+    const dow = d.getUTCDay();
+    const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const rollover = 22 * 60;
+    return (dow >= 1 && dow <= 4) || (dow === 0 && mins >= rollover) || (dow === 5 && mins < rollover);
+  }
+
   function getWeeklySessionKey(nowMs = Date.now()) {
     const d = new Date(nowMs + 2 * 3600_000);
     const utcDay = d.getUTCDay(); // 0=Sun..6=Sat
@@ -284,10 +311,9 @@
 
   function getMarketSessionInfo(nowMs = Date.now()) {
     const d = new Date(nowMs);
-    const dow = d.getUTCDay(); // 0=Sun..6=Sat
     const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
     const rollover = 22 * 60;
-    const open = (dow >= 1 && dow <= 4) || (dow === 0 && mins >= rollover) || (dow === 5 && mins < rollover);
+    const open = isMarketOpenAt(nowMs);
     let phase = "تصفية الجلسة الأمريكية (ما قبل الإغلاق اليومي)";
     if (!open) phase = "عطلة نهاية الأسبوع للبورصة العالمية";
     else if (mins >= rollover || mins < 7 * 60) phase = "جلسة آسيا / أوقيانوسيا (سيدني وطوكيو)";
@@ -391,6 +417,15 @@
             SILVER: { ...defaultMetalState("SILVER"), ...(parsed.SILVER || {}) },
             savedValuations: Array.isArray(parsed.savedValuations) ? parsed.savedValuations : []
           };
+          ["GOLD", "SILVER"].forEach((k) => {
+            const validGrades = new Set(METALS[k].grades.map((g) => g.value));
+            if (!validGrades.has(appState[k].gradeVal)) appState[k].gradeVal = METALS[k].defaultGrade;
+            if (!validGrades.has(appState[k].cmpGradeVal)) appState[k].cmpGradeVal = METALS[k].defaultGrade;
+            delete appState[k].taxInput;
+          });
+          if (!["PIECE", "BUDGET", "TABLE", "RATES"].includes(appState.activeHubTab)) {
+            appState.activeHubTab = "PIECE";
+          }
         }
       }
       const cacheRaw = localStorage.getItem(CACHE_KEY);
@@ -411,7 +446,7 @@
         appState.SILVER.ozInput = cachedSnapshot.silverOzUsd.toFixed(silverOzDecimals(cachedSnapshot.silverOzUsd));
         appState.SILVER.openOz = appState.SILVER.openOz || cachedSnapshot.silverOpenUsd || cachedSnapshot.silverOzUsd;
         if (!appState.SILVER.prevCloseOzInput && cachedSnapshot.silverPrevCloseUsd) {
-          appState.SILVER.prevCloseOzInput = cachedSnapshot.silverPrevCloseUsd.toFixed(2);
+          appState.SILVER.prevCloseOzInput = cachedSnapshot.silverPrevCloseUsd.toFixed(silverOzDecimals(cachedSnapshot.silverPrevCloseUsd));
         }
       }
     } catch (_) {}
@@ -420,10 +455,10 @@
   // --- Market Math & History ---
   function extractPriorDayClose(intradaySeries, currentDayKey) {
     if (!intradaySeries || !intradaySeries.length) return null;
-    const refDay = currentDayKey || getTradingSessionKey(intradaySeries[intradaySeries.length - 1].timestampMs);
+    const refDay = currentDayKey || getActiveTradingSessionKey(intradaySeries[intradaySeries.length - 1].timestampMs);
     for (let i = intradaySeries.length - 1; i >= 0; i--) {
       const pt = intradaySeries[i];
-      if (Number.isFinite(pt.priceUsd) && pt.priceUsd > 0 && getTradingSessionKey(pt.timestampMs) < refDay) {
+      if (Number.isFinite(pt.priceUsd) && pt.priceUsd > 0 && getActiveTradingSessionKey(pt.timestampMs) < refDay) {
         return pt.priceUsd;
       }
     }
@@ -434,7 +469,7 @@
     if (Number.isFinite(ms.openOz) && ms.openOz > 0) return ms.openOz;
     if (ms.dayKey && ms.intradaySeries) {
       const match = ms.intradaySeries.find(
-        (p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getTradingSessionKey(p.timestampMs) === ms.dayKey
+        (p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getActiveTradingSessionKey(p.timestampMs) === ms.dayKey
       );
       if (match) return match.priceUsd;
     }
@@ -454,22 +489,74 @@
     return prior || (Number.isFinite(ms.openOz) && ms.openOz > 0 ? ms.openOz : null) || parsePositive(ms.ozInput);
   }
 
-  function recordPricePoint(ms, price, apiPrevClose = null, apiOpen = null, nowMs = Date.now()) {
+  function effectiveWeeklyOpenOz(ms) {
+    if (Number.isFinite(ms.weeklyOpenOz) && ms.weeklyOpenOz > 0) return ms.weeklyOpenOz;
+    const wk = ms.weekKey || (ms.weeklySeries?.length ? getWeeklySessionKey(ms.weeklySeries[ms.weeklySeries.length - 1].timestampMs) : "");
+    if (wk && ms.weeklySeries?.length) {
+      const m = ms.weeklySeries.find((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getWeeklySessionKey(p.timestampMs) === wk);
+      if (m) return m.priceUsd;
+    }
+    const firstValid = (ms.weeklySeries || []).find((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0);
+    return firstValid ? firstValid.priceUsd : effectiveOpenOz(ms);
+  }
+
+  function effectiveWeeklyPrevCloseOz(ms) {
+    const parsedManual = parsePositive(ms.weeklyPrevCloseOzInput);
+    if (!ms.weeklyPrevCloseAuto && parsedManual) return parsedManual;
+    const wk = ms.weekKey || (ms.weeklySeries?.length ? getWeeklySessionKey(ms.weeklySeries[ms.weeklySeries.length - 1].timestampMs) : "");
+    if (wk && ms.weeklySeries?.length) {
+      for (let i = ms.weeklySeries.length - 1; i >= 0; i--) {
+        const pt = ms.weeklySeries[i];
+        if (Number.isFinite(pt.priceUsd) && pt.priceUsd > 0 && getWeeklySessionKey(pt.timestampMs) < wk) {
+          return pt.priceUsd;
+        }
+      }
+    }
+    if (Number.isFinite(ms.weeklyPrevCloseOz) && ms.weeklyPrevCloseOz > 0) return ms.weeklyPrevCloseOz;
+    return parsedManual;
+  }
+
+  function recordPricePoint(ms, price, apiPrevClose = null, apiOpen = null, nowMs = Date.now(), bidUsd = null, askUsd = null) {
     if (!Number.isFinite(price) || price <= 0) return ms;
-    const sessionKey = getTradingSessionKey(nowMs);
+    const sessionKey = getActiveTradingSessionKey(nowMs);
+    const marketOpen = isMarketOpenAt(nowMs);
     const updated = { ...ms };
+    const isForwardDayAdvance = Boolean(updated.dayKey && updated.dayKey < sessionKey);
+    const isHealingWeekendKey = Boolean(updated.dayKey && updated.dayKey > sessionKey);
     const isNewDay = updated.dayKey !== sessionKey || !Number.isFinite(updated.openOz);
+    const dec = price < 200 ? 3 : 2;
+    const thresh = price < 200 ? 0.0005 : 0.005;
 
     if (isNewDay) {
-      if (updated.dayKey && updated.dayKey !== sessionKey && updated.prevCloseAuto && updated.lastSeenOz > 0) {
-        updated.prevCloseOzInput = updated.lastSeenOz.toFixed(2);
+      if (isHealingWeekendKey) {
+        const activeDayBars = (updated.intradaySeries || []).filter(
+          (p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getActiveTradingSessionKey(p.timestampMs) === sessionKey
+        );
+        const healedOpen = activeDayBars.length
+          ? activeDayBars[0].priceUsd
+          : (apiOpen && apiOpen > 0 ? apiOpen : updated.openOz || price);
+        const dayVals = activeDayBars.map((p) => p.priceUsd);
+        const healedHigh = Math.max(healedOpen, price, ...(dayVals.length ? dayVals : [price]));
+        const healedLow = Math.min(healedOpen, price, ...(dayVals.length ? dayVals : [price]));
+        const prior = extractPriorDayClose(updated.intradaySeries, sessionKey);
+        if (updated.prevCloseAuto && prior) {
+          updated.prevCloseOzInput = prior.toFixed(prior < 200 ? 3 : 2);
+        }
+        updated.dayKey = sessionKey;
+        updated.openOz = healedOpen;
+        updated.highOz = healedHigh;
+        updated.lowOz = healedLow;
+      } else {
+        if (isForwardDayAdvance && updated.prevCloseAuto && updated.lastSeenOz > 0) {
+          updated.prevCloseOzInput = updated.lastSeenOz.toFixed(updated.lastSeenOz < 200 ? 3 : 2);
+        }
+        const openVal = apiOpen && apiOpen > 0 ? apiOpen : price;
+        updated.dayKey = sessionKey;
+        updated.openOz = openVal;
+        updated.highOz = Math.max(openVal, price);
+        updated.lowOz = Math.min(openVal, price);
+        if (isForwardDayAdvance) updated.series = [];
       }
-      const openVal = apiOpen && apiOpen > 0 ? apiOpen : price;
-      updated.dayKey = sessionKey;
-      updated.openOz = openVal;
-      updated.highOz = Math.max(openVal, price);
-      updated.lowOz = Math.min(openVal, price);
-      if (ms.dayKey && ms.dayKey !== sessionKey) updated.series = [];
     } else {
       const firstSeriesPrice = updated.series.length ? updated.series[0].priceUsd : null;
       const openWasGuessed = firstSeriesPrice === null || Math.abs(updated.openOz - firstSeriesPrice) < 0.01;
@@ -483,20 +570,16 @@
     if (updated.prevCloseAuto) {
       const prior = extractPriorDayClose(updated.intradaySeries, sessionKey);
       if (apiPrevClose && apiPrevClose > 0) {
-        updated.prevCloseOzInput = apiPrevClose.toFixed(2);
+        updated.prevCloseOzInput = apiPrevClose.toFixed(dec);
       } else if (prior) {
         const curPrev = parsePositive(updated.prevCloseOzInput);
         if (!curPrev || (updated.openOz && Math.abs(curPrev - updated.openOz) < 0.01 && Math.abs(prior - updated.openOz) >= 0.01)) {
-          updated.prevCloseOzInput = prior.toFixed(2);
+          updated.prevCloseOzInput = prior.toFixed(dec);
         }
       } else if (!parsePositive(updated.prevCloseOzInput)) {
-        updated.prevCloseOzInput = (updated.openOz || price).toFixed(2);
+        updated.prevCloseOzInput = (updated.openOz || price).toFixed(dec);
       }
     }
-
-    const dec = price < 200 ? 3 : 2;
-    const thresh = price < 200 ? 0.0005 : 0.005;
-    const marketOpen = getMarketSessionInfo(nowMs).isOpen;
 
     const lastPt = updated.series[updated.series.length - 1];
     if (!lastPt || Math.abs(lastPt.priceUsd - price) >= thresh || (marketOpen && nowMs - lastPt.timestampMs >= 3500)) {
@@ -505,7 +588,8 @@
 
     const weekKey = getWeeklySessionKey(nowMs);
     const hasHist = updated.weeklyHistorySyncedAtMs > 0 || (updated.weeklySeries && updated.weeklySeries.length >= 6);
-    const rollingCutoff = nowMs - 8 * 86400_000;
+    const rollingCutoff = nowMs - 14 * 86400_000;
+    const weekRolledOver = Boolean(updated.weekKey && updated.weekKey < weekKey);
     const isNewWeekNoHist = !hasHist && updated.weekKey && updated.weekKey !== weekKey;
     const baseWeekly = isNewWeekNoHist
       ? []
@@ -513,26 +597,42 @@
         ? updated.series.filter((p) => p.timestampMs >= rollingCutoff)
         : (updated.weeklySeries || []).filter((p) => p.timestampMs >= rollingCutoff);
 
-    updated.weeklyOpenOz = isNewWeekNoHist
-      ? (updated.openOz || price)
-      : updated.weeklyOpenOz || (baseWeekly[0] ? baseWeekly[0].priceUsd : updated.openOz || price);
-    if (isNewWeekNoHist) updated.weeklyPrevCloseOz = updated.lastSeenOz || updated.weeklyPrevCloseOz;
+    if (weekRolledOver || isNewWeekNoHist) {
+      updated.weeklyOpenOz = updated.openOz || price;
+      updated.weeklyPrevCloseOz = updated.lastSeenOz || updated.weeklyPrevCloseOz;
+      if (updated.weeklyPrevCloseAuto && updated.weeklyPrevCloseOz) {
+        updated.weeklyPrevCloseOzInput = updated.weeklyPrevCloseOz.toFixed(dec);
+      }
+    } else if (!updated.weeklyOpenOz) {
+      const wkBar = baseWeekly.find((p) => getWeeklySessionKey(p.timestampMs) === weekKey);
+      updated.weeklyOpenOz = (wkBar ? wkBar.priceUsd : baseWeekly[0]?.priceUsd) || updated.openOz || price;
+    }
     updated.weekKey = weekKey;
+
+    updated.weeklyHighOz = (weekRolledOver || isNewWeekNoHist)
+      ? Math.max(updated.weeklyOpenOz, price)
+      : Math.max(updated.weeklyHighOz || price, price, updated.weeklyOpenOz);
+    updated.weeklyLowOz = (weekRolledOver || isNewWeekNoHist)
+      ? Math.min(updated.weeklyOpenOz, price)
+      : Math.min(updated.weeklyLowOz || price, price, updated.weeklyOpenOz);
+
+    if (Number.isFinite(bidUsd) && bidUsd > 0) updated.marketBidUsd = bidUsd;
+    if (Number.isFinite(askUsd) && askUsd > 0) updated.marketAskUsd = askUsd;
 
     const lastWeekly = baseWeekly[baseWeekly.length - 1];
     const minInterval = baseWeekly.length > 180 ? 300_000 : 60_000;
     const priceChanged = !lastWeekly || Math.abs(price - lastWeekly.priceUsd) >= thresh;
-    if (!lastWeekly || (priceChanged && nowMs - lastWeekly.timestampMs >= minInterval) || (!hasHist && marketOpen && nowMs - lastWeekly.timestampMs >= 15 * 60_000)) {
+    if ((marketOpen || !baseWeekly.length) && (!lastWeekly || (priceChanged && nowMs - lastWeekly.timestampMs >= minInterval) || (!hasHist && marketOpen && nowMs - lastWeekly.timestampMs >= 15 * 60_000))) {
       updated.weeklySeries = [...baseWeekly.slice(-419), { priceUsd: roundTo(price, dec), timestampMs: nowMs }];
     } else {
       updated.weeklySeries = baseWeekly;
     }
 
-    const intraCutoff = nowMs - 36 * 3600_000;
+    const intraCutoff = nowMs - 84 * 3600_000;
     const baseIntra = (updated.intradaySeries || []).filter((p) => p.timestampMs >= intraCutoff);
     const lastIntra = baseIntra[baseIntra.length - 1];
     const intraChanged = !lastIntra || Math.abs(price - lastIntra.priceUsd) >= thresh;
-    if (!lastIntra || (intraChanged && nowMs - lastIntra.timestampMs >= 45_000) || (marketOpen && nowMs - lastIntra.timestampMs >= 5 * 60_000)) {
+    if ((marketOpen || !baseIntra.length) && (!lastIntra || (intraChanged && nowMs - lastIntra.timestampMs >= 45_000) || (marketOpen && nowMs - lastIntra.timestampMs >= 5 * 60_000))) {
       updated.intradaySeries = [...baseIntra.slice(-449), { priceUsd: roundTo(price, dec), timestampMs: nowMs }];
     } else {
       updated.intradaySeries = baseIntra;
@@ -542,67 +642,96 @@
     return updated;
   }
 
-  function mergeHistory(ms, points, source, isWeekly, scaleToSpot, nowMs = Date.now()) {
-    const clean = points
-      .filter((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && p.timestampMs > 0)
+  function mergeHistory(ms, bars, source, isWeekly, scaleToSpot, nowMs = Date.now(), filterToMarketOpen = true) {
+    const clean = bars
+      .filter((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && p.timestampMs > 0 && (!filterToMarketOpen || isMarketOpenAt(p.timestampMs)))
       .sort((a, b) => a.timestampMs - b.timestampMs);
     if (clean.length < 4) return ms;
 
     const lastTs = clean[clean.length - 1].timestampMs;
-    const sliced = isWeekly ? clean : clean.filter((p) => p.timestampMs >= lastTs - 36 * 3600_000);
+    const lastDayKey = getActiveTradingSessionKey(lastTs);
+    let sliced;
+    if (isWeekly) {
+      sliced = clean.filter((p) => p.timestampMs >= lastTs - 14 * 86400_000);
+    } else {
+      const s36 = clean.filter((p) => p.timestampMs >= lastTs - 36 * 3600_000);
+      const hasPrior = s36.some((p) => getActiveTradingSessionKey(p.timestampMs) < lastDayKey);
+      sliced = hasPrior ? s36 : clean.filter((p) => p.timestampMs >= lastTs - 84 * 3600_000);
+    }
     const windowed = sliced.length >= 6 ? sliced : clean.slice(-120);
     const lastP = windowed[windowed.length - 1].priceUsd;
     const spotRef = scaleToSpot || parsePositive(ms.ozInput);
     const rawRatio = spotRef && lastP > 0 ? spotRef / lastP : 1;
     const scale = rawRatio >= 0.94 && rawRatio <= 1.06 ? rawRatio : 1;
     const dec = (spotRef || lastP) < 200 ? 3 : 2;
-    const scaled = windowed.map((p) => ({
+    const scaledBars = windowed.map((p) => ({
       priceUsd: roundTo(p.priceUsd * scale, dec),
+      openUsd: Number.isFinite(p.openUsd) && p.openUsd > 0 ? roundTo(p.openUsd * scale, dec) : null,
+      highUsd: Number.isFinite(p.highUsd) && p.highUsd > 0 ? roundTo(p.highUsd * scale, dec) : null,
+      lowUsd: Number.isFinite(p.lowUsd) && p.lowUsd > 0 ? roundTo(p.lowUsd * scale, dec) : null,
       timestampMs: p.timestampMs
     }));
-    if (spotRef && nowMs > scaled[scaled.length - 1].timestampMs + 45_000) {
-      const diffPct = Math.abs(spotRef - scaled[scaled.length - 1].priceUsd) / scaled[scaled.length - 1].priceUsd;
+    const marketOpenNow = isMarketOpenAt(nowMs);
+    if (spotRef && marketOpenNow && nowMs > scaledBars[scaledBars.length - 1].timestampMs + 45_000) {
+      const diffPct = Math.abs(spotRef - scaledBars[scaledBars.length - 1].priceUsd) / scaledBars[scaledBars.length - 1].priceUsd;
       if (diffPct < 0.12) {
-        scaled.push({ priceUsd: roundTo(spotRef, dec), timestampMs: nowMs });
+        scaledBars.push({ priceUsd: roundTo(spotRef, dec), openUsd: null, highUsd: null, lowUsd: null, timestampMs: nowMs });
       }
     }
 
+    const scaledPts = scaledBars.map((p) => ({ priceUsd: p.priceUsd, timestampMs: p.timestampMs }));
     const updated = { ...ms };
     if (isWeekly) {
-      updated.weeklySeries = scaled;
+      updated.weeklySeries = scaledPts;
       updated.weeklyHistorySource = source;
       updated.weeklyHistorySyncedAtMs = nowMs;
-      const wk = getWeeklySessionKey(scaled[scaled.length - 1].timestampMs);
+      const wk = getWeeklySessionKey(scaledBars[scaledBars.length - 1].timestampMs);
+      const weekRolled = Boolean(ms.weekKey && ms.weekKey !== wk);
       updated.weekKey = wk;
-      const curBars = scaled.filter((p) => getWeeklySessionKey(p.timestampMs) === wk);
-      const priorBars = scaled.filter((p) => getWeeklySessionKey(p.timestampMs) < wk);
-      updated.weeklyOpenOz = (priorBars.length && curBars.length) ? curBars[0].priceUsd : scaled[0].priceUsd;
-      if (priorBars.length) updated.weeklyPrevCloseOz = priorBars[priorBars.length - 1].priceUsd;
+      const curBars = scaledBars.filter((p) => getWeeklySessionKey(p.timestampMs) === wk);
+      const priorBars = scaledBars.filter((p) => getWeeklySessionKey(p.timestampMs) < wk);
+      const wkSourceBars = curBars.length ? curBars : scaledBars;
+      updated.weeklyOpenOz = wkSourceBars[0].openUsd || wkSourceBars[0].priceUsd;
+      if (priorBars.length) {
+        updated.weeklyPrevCloseOz = priorBars[priorBars.length - 1].priceUsd;
+      } else if (weekRolled) {
+        updated.weeklyPrevCloseOz = null;
+      }
+      if (updated.weeklyPrevCloseAuto && updated.weeklyPrevCloseOz) {
+        updated.weeklyPrevCloseOzInput = updated.weeklyPrevCloseOz.toFixed(dec);
+      }
+      const wHi = Math.max(...wkSourceBars.map((p) => p.highUsd || p.priceUsd));
+      const wLo = Math.min(...wkSourceBars.map((p) => p.lowUsd || p.priceUsd));
+      updated.weeklyHighOz = (weekRolled || !ms.weekKey) ? wHi : Math.max(updated.weeklyHighOz || wHi, wHi);
+      updated.weeklyLowOz = (weekRolled || !ms.weekKey) ? wLo : (updated.weeklyLowOz ? Math.min(updated.weeklyLowOz, wLo) : wLo);
     } else {
-      updated.intradaySeries = scaled;
+      updated.intradaySeries = scaledPts;
       updated.intradayHistorySource = source;
       updated.intradayHistorySyncedAtMs = nowMs;
-      const latestDay = getTradingSessionKey(scaled[scaled.length - 1].timestampMs);
-      const dayBars = scaled.filter((p) => getTradingSessionKey(p.timestampMs) === latestDay);
-      const priorClose = extractPriorDayClose(scaled, latestDay);
+      const latestDay = getActiveTradingSessionKey(scaledBars[scaledBars.length - 1].timestampMs);
+      const dayRolled = Boolean(ms.dayKey && ms.dayKey !== latestDay);
+      updated.dayKey = latestDay;
+      const dayBars = scaledBars.filter((p) => getActiveTradingSessionKey(p.timestampMs) === latestDay);
+      const priorClose = extractPriorDayClose(scaledPts, latestDay);
       if (dayBars.length) {
-        const hi = Math.max(...dayBars.map((p) => p.priceUsd));
-        const lo = Math.min(...dayBars.map((p) => p.priceUsd));
-        updated.highOz = Math.max(updated.highOz || hi, hi);
-        updated.lowOz = Math.min(updated.lowOz || lo, lo);
-        if (!updated.openOz || updated.series.length <= 2) {
-          updated.openOz = dayBars[0].priceUsd;
+        const hi = Math.max(...dayBars.map((p) => p.highUsd || p.priceUsd));
+        const lo = Math.min(...dayBars.map((p) => p.lowUsd || p.priceUsd));
+        const dayOpen = dayBars[0].openUsd || dayBars[0].priceUsd;
+        updated.highOz = (dayRolled || !ms.dayKey) ? hi : Math.max(updated.highOz || hi, hi);
+        updated.lowOz = (dayRolled || !ms.dayKey) ? lo : Math.min(updated.lowOz || lo, lo);
+        if (dayRolled || !updated.openOz || updated.series.length <= 2) {
+          updated.openOz = dayOpen;
         }
       }
       if (updated.prevCloseAuto && priorClose) {
-        updated.prevCloseOzInput = priorClose.toFixed(2);
+        updated.prevCloseOzInput = priorClose.toFixed(dec);
       }
     }
     return updated;
   }
 
   function selectChartPoints(tf, ms, curPrice, nowMs = Date.now()) {
-    const marketOpen = getMarketSessionInfo(nowMs).isOpen;
+    const marketOpen = isMarketOpenAt(nowMs);
     const dec = (curPrice || 1000) < 200 ? 3 : 2;
     const thresh = (curPrice || 1000) < 200 ? 0.0005 : 0.005;
 
@@ -630,14 +759,22 @@
       pts = withTip((ms.series || []).slice(-45), true);
     } else if (tf === "WEEK") {
       const base = (ms.weeklySeries && ms.weeklySeries.length) ? ms.weeklySeries : (ms.series || []);
-      pts = withTip(base, false);
+      const tipped = withTip(base, false);
+      const endMs = tipped.length ? tipped[tipped.length - 1].timestampMs : nowMs;
+      const latestWk = getWeeklySessionKey(endMs);
+      const activeWkPts = tipped.filter((p) => getWeeklySessionKey(p.timestampMs) === latestWk);
+      if (activeWkPts.length >= 6) pts = activeWkPts;
+      else {
+        const r7 = tipped.filter((p) => p.timestampMs >= endMs - 7 * 86400_000);
+        pts = r7.length >= 2 ? r7 : tipped;
+      }
     } else {
       const baseHist = (ms.intradaySeries && ms.intradaySeries.length)
         ? ms.intradaySeries
         : ((ms.weeklySeries && ms.weeklySeries.length) ? ms.weeklySeries : (ms.series || []));
       const lastTs = baseHist.length ? baseHist[baseHist.length - 1].timestampMs : 0;
-      const extraLive = baseHist !== ms.series
-        ? (ms.series || []).filter((p) => p.timestampMs > lastTs + 45_000)
+      const extraLive = (baseHist !== ms.series && marketOpen)
+        ? (ms.series || []).filter((p) => p.timestampMs > lastTs + 45_000 && isMarketOpenAt(p.timestampMs))
         : [];
       const combined = withTip([...baseHist, ...extraLive], baseHist === ms.series);
       const endMs = combined.length ? combined[combined.length - 1].timestampMs : nowMs;
@@ -648,8 +785,8 @@
         const recent = combined.filter((p) => p.timestampMs >= endMs - 4 * 3600_000);
         pts = recent.length >= 2 ? recent : combined.slice(-48);
       } else {
-        const targetDay = getTradingSessionKey(endMs);
-        const dayPts = combined.filter((p) => getTradingSessionKey(p.timestampMs) === targetDay);
+        const targetDay = getActiveTradingSessionKey(endMs);
+        const dayPts = combined.filter((p) => getActiveTradingSessionKey(p.timestampMs) === targetDay);
         if (dayPts.length >= 6) pts = dayPts;
         else {
           const rolling = combined.filter((p) => p.timestampMs >= endMs - 24 * 3600_000);
@@ -669,16 +806,24 @@
   function resolveChartBaselines(tf, filteredPts, ms) {
     const cleanOpen = effectiveOpenOz(ms);
     const cleanPrevClose = effectivePrevCloseOz(ms);
-    const targetDay = filteredPts.length ? getTradingSessionKey(filteredPts[filteredPts.length - 1].timestampMs) : null;
+    const targetDay = filteredPts.length ? getActiveTradingSessionKey(filteredPts[filteredPts.length - 1].timestampMs) : null;
 
     if (tf === "WEEK") {
       const latestWk = filteredPts.length ? getWeeklySessionKey(filteredPts[filteredPts.length - 1].timestampMs) : null;
       const wkFirst = latestWk
         ? filteredPts.find((p) => getWeeklySessionKey(p.timestampMs) === latestWk)?.priceUsd
         : filteredPts[0]?.priceUsd;
+      const priorFromSeries = latestWk && ms.weeklySeries?.length
+        ? (() => {
+            for (let i = ms.weeklySeries.length - 1; i >= 0; i--) {
+              if (getWeeklySessionKey(ms.weeklySeries[i].timestampMs) < latestWk) return ms.weeklySeries[i].priceUsd;
+            }
+            return null;
+          })()
+        : null;
       return {
-        open: ms.weeklyOpenOz || wkFirst || cleanOpen,
-        close: ms.weeklyPrevCloseOz || cleanPrevClose,
+        open: effectiveWeeklyOpenOz(ms) || wkFirst || cleanOpen,
+        close: effectiveWeeklyPrevCloseOz(ms) || priorFromSeries || cleanPrevClose,
         openLabel: "افتتاح الأسبوع",
         closeLabel: "إغلاق الأسبوع السابق"
       };
@@ -700,8 +845,8 @@
       };
     }
     if (tf === "DAY") {
-      const dayFirst = targetDay ? filteredPts.find((p) => getTradingSessionKey(p.timestampMs) === targetDay)?.priceUsd : null;
-      const firstIsToday = targetDay && filteredPts.length && getTradingSessionKey(filteredPts[0].timestampMs) === targetDay;
+      const dayFirst = targetDay ? filteredPts.find((p) => getActiveTradingSessionKey(p.timestampMs) === targetDay)?.priceUsd : null;
+      const firstIsToday = targetDay && filteredPts.length && getActiveTradingSessionKey(filteredPts[0].timestampMs) === targetDay;
       return {
         open: (ms.intradaySeries?.length && firstIsToday && dayFirst) ? dayFirst : (cleanOpen || dayFirst || filteredPts[0]?.priceUsd),
         close: cleanPrevClose,
@@ -751,14 +896,22 @@
     const j2 = await fetchJsonTimeout(`https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${symbol}/USD`, 4000);
     if (Array.isArray(j2) && j2[0]?.spreadProfilePrices?.[0]) {
       const sp = j2[0].spreadProfilePrices[0];
-      const mid = (Number(sp.bid) + Number(sp.ask)) / 2;
-      if (ok(mid)) return { priceUsd: mid, prevCloseUsd: null, openUsd: null, source: "swissquote" };
+      const b = Number(sp.bid);
+      const a = Number(sp.ask);
+      const mid = (b + a) / 2;
+      if (ok(mid)) return { priceUsd: mid, bidUsd: b, askUsd: a, prevCloseUsd: null, openUsd: null, source: "swissquote" };
     }
 
     if (symbol === "XAU") {
       const j3 = await fetchJsonTimeout("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", 4000);
       if (j3 && ok(Number(j3.price))) {
         return { priceUsd: Number(j3.price), prevCloseUsd: null, openUsd: null, source: "binance:PAXG" };
+      }
+    } else {
+      const j3 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 4500);
+      const p3 = Number(j3?.["kinesis-silver"]?.usd);
+      if (ok(p3)) {
+        return { priceUsd: p3, prevCloseUsd: null, openUsd: null, source: "coingecko:KAG" };
       }
     }
     return null;
@@ -778,26 +931,38 @@
   async function fetchMetalHistories(metalKey) {
     const spot = parsePositive(appState[metalKey].ozInput);
     if (metalKey === "GOLD") {
-      const k5m = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=432", 6500);
+      const k5m = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=1000", 6500);
       if (Array.isArray(k5m) && k5m.length >= 12) {
-        const pts5m = k5m.map((bar) => ({ timestampMs: Number(bar[0]), priceUsd: Number(bar[4]) }));
-        appState.GOLD = mergeHistory(appState.GOLD, pts5m, "binance:PAXGUSDT", false, spot);
+        const pts5m = k5m.map((bar) => ({
+          timestampMs: Number(bar[0]),
+          openUsd: Number(bar[1]),
+          highUsd: Number(bar[2]),
+          lowUsd: Number(bar[3]),
+          priceUsd: Number(bar[4])
+        }));
+        appState.GOLD = mergeHistory(appState.GOLD, pts5m, "binance:PAXGUSDT", false, spot, Date.now(), true);
       }
-      const k1h = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=168", 6500);
+      const k1h = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=336", 6500);
       if (Array.isArray(k1h) && k1h.length >= 12) {
-        const pts1h = k1h.map((bar) => ({ timestampMs: Number(bar[0]), priceUsd: Number(bar[4]) }));
-        appState.GOLD = mergeHistory(appState.GOLD, pts1h, "binance:PAXGUSDT", true, spot);
+        const pts1h = k1h.map((bar) => ({
+          timestampMs: Number(bar[0]),
+          openUsd: Number(bar[1]),
+          highUsd: Number(bar[2]),
+          lowUsd: Number(bar[3]),
+          priceUsd: Number(bar[4])
+        }));
+        appState.GOLD = mergeHistory(appState.GOLD, pts1h, "binance:PAXGUSDT", true, spot, Date.now(), true);
       }
     } else {
-      const cg1 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=1", 6500);
-      if (Array.isArray(cg1?.prices) && cg1.prices.length >= 8) {
-        const pts1d = cg1.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
-        appState.SILVER = mergeHistory(appState.SILVER, pts1d, "coingecko:KAG", false, spot);
+      const cg5 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=5", 6500);
+      if (Array.isArray(cg5?.prices) && cg5.prices.length >= 8) {
+        const pts5d = cg5.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
+        appState.SILVER = mergeHistory(appState.SILVER, pts5d, "coingecko:KAG", false, spot, Date.now(), true);
       }
-      const cg7 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=7", 6500);
-      if (Array.isArray(cg7?.prices) && cg7.prices.length >= 12) {
-        const pts7d = cg7.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
-        appState.SILVER = mergeHistory(appState.SILVER, pts7d, "coingecko:KAG", true, spot);
+      const cg14 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=14", 6500);
+      if (Array.isArray(cg14?.prices) && cg14.prices.length >= 12) {
+        const pts14d = cg14.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
+        appState.SILVER = mergeHistory(appState.SILVER, pts14d, "coingecko:KAG", true, spot, Date.now(), true);
       }
     }
   }
@@ -849,7 +1014,7 @@
 
       if (qGold) {
         anyUpdated = true;
-        appState.GOLD = recordPricePoint(appState.GOLD, qGold.priceUsd, qGold.prevCloseUsd, qGold.openUsd, now);
+        appState.GOLD = recordPricePoint(appState.GOLD, qGold.priceUsd, qGold.prevCloseUsd, qGold.openUsd, now, qGold.bidUsd ?? null, qGold.askUsd ?? null);
         if (appState.autoSync) {
           pulseTicker("tickerXau", lastGoldPrice, qGold.priceUsd);
           lastGoldPrice = qGold.priceUsd;
@@ -863,7 +1028,7 @@
 
       if (qSilver) {
         anyUpdated = true;
-        appState.SILVER = recordPricePoint(appState.SILVER, qSilver.priceUsd, qSilver.prevCloseUsd, qSilver.openUsd, now);
+        appState.SILVER = recordPricePoint(appState.SILVER, qSilver.priceUsd, qSilver.prevCloseUsd, qSilver.openUsd, now, qSilver.bidUsd ?? null, qSilver.askUsd ?? null);
         if (appState.autoSync) {
           pulseTicker("tickerXag", lastSilverPrice, qSilver.priceUsd);
           lastSilverPrice = qSilver.priceUsd;
@@ -918,9 +1083,9 @@
     const metalUsd = oz && grams ? (oz / TROY_OUNCE_GRAMS) * grade.purity * grams : null;
 
     const mkVal = parseNonNegative(ms.makingFeeInput);
-    const taxPct = parseNonNegative(ms.taxInput);
+    const spVal = parseNonNegative(ms.spreadInput);
     const hasMk = mkVal !== null && mkVal > 0 && grams !== null;
-    const hasTax = taxPct !== null && taxPct > 0 && metalUsd !== null;
+    const hasSpread = spVal !== null && spVal > 0 && grams !== null;
 
     let mkUsd = 0;
     let mkIqd = 0;
@@ -941,14 +1106,53 @@
     }
 
     const subUsd = metalUsd !== null && mkUsd !== null ? metalUsd + mkUsd : null;
-    const validTax = hasTax && subUsd !== null;
-    const taxUsd = validTax ? subUsd * (taxPct / 100) : 0;
-    const totUsd = subUsd !== null ? subUsd + taxUsd : null;
-
     const metalIqd = fx && metalUsd !== null ? metalUsd * fx : null;
     const subIqd = metalIqd !== null ? metalIqd + (mkIqd || 0) : null;
-    const taxIqd = validTax && subIqd !== null ? subIqd * (taxPct / 100) : 0;
-    const totIqd = subIqd !== null ? subIqd + taxIqd : null;
+
+    let spUsd = 0;
+    let spIqd = 0;
+    let spMissingFx = false;
+    if (hasSpread) {
+      if (ms.spreadMode === "PERCENT") {
+        if (subUsd !== null) {
+          spUsd = subUsd * (spVal / 100);
+          spIqd = fx ? spUsd * fx : null;
+        }
+      } else {
+        const rawSp = ms.spreadScope === "PER_GRAM" ? spVal * grams : spVal;
+        if (ms.spreadCurrency === "USD") {
+          spUsd = rawSp;
+          spIqd = fx ? rawSp * fx : null;
+        } else {
+          spIqd = rawSp;
+          if (fx) spUsd = rawSp / fx;
+          else {
+            spUsd = null;
+            spMissingFx = true;
+          }
+        }
+      }
+    }
+
+    const totUsd = subUsd !== null && spUsd !== null ? subUsd + spUsd : null;
+    const totIqd = subIqd !== null && !spMissingFx ? subIqd + (spIqd || 0) : null;
+
+    const bidUsd = metalUsd !== null && spUsd !== null ? Math.max(0, metalUsd - spUsd) : null;
+    const bidIqd = bidUsd !== null && fx ? bidUsd * fx : null;
+
+    const pureGrams = grams ? grams * grade.purity : null;
+    const fineOz = pureGrams ? pureGrams / TROY_OUNCE_GRAMS : null;
+    const mithqals = grams ? grams / 5 : null;
+
+    const unitEquivalents = grams && grams > 0
+      ? [
+          { unit: "GRAM", label: "غرام", valText: formatCleanDecimal(grams, 3) },
+          { unit: "MITHQAL", label: "مثقال", valText: formatCleanDecimal(grams / WEIGHT_FACTORS.MITHQAL.factor, 3) },
+          { unit: "TROY_OZ", label: "أونصة", valText: formatCleanDecimal(grams / WEIGHT_FACTORS.TROY_OZ.factor, 4) },
+          { unit: "TOLA", label: "تولة", valText: formatCleanDecimal(grams / WEIGHT_FACTORS.TOLA.factor, 3) },
+          { unit: "KILOGRAM", label: "كغم", valText: formatCleanDecimal(grams / WEIGHT_FACTORS.KILOGRAM.factor, 4) }
+        ]
+      : [];
 
     let summary = "";
     if (metalUsd !== null && totUsd !== null && rawW !== null && grams !== null) {
@@ -963,10 +1167,13 @@
       if (hasMk && mkUsd !== null) {
         lines.push(`• المصنعية: $${formatNumber(mkUsd, 2)}${fx && mkIqd !== null ? ` (${formatNumber(mkIqd, 0)} د.ع)` : ""}`);
       }
-      if (validTax) {
-        lines.push(`• الضريبة (${formatNumber(taxPct, 1)}%): $${formatNumber(taxUsd, 2)}${fx ? ` (${formatNumber(taxIqd, 0)} د.ع)` : ""}`);
+      if (hasSpread && spUsd !== null) {
+        lines.push(`• السبريد (هامش السعر): $${formatNumber(spUsd, 2)}${fx && spIqd !== null ? ` (${formatNumber(spIqd, 0)} د.ع)` : ""}`);
       }
-      lines.push(`• الإجمالي النهائي: $${formatNumber(totUsd, 2)}${totIqd !== null ? ` (${formatNumber(totIqd, 0)} د.ع)` : ""}`);
+      lines.push(`• سعر الشراء (Ask / الإجمالي): $${formatNumber(totUsd, 2)}${totIqd !== null ? ` (${formatNumber(totIqd, 0)} د.ع)` : ""}`);
+      if (hasSpread && bidUsd !== null) {
+        lines.push(`• سعر الاسترداد / البيع (Bid): $${formatNumber(bidUsd, 2)}${bidIqd !== null ? ` (${formatNumber(bidIqd, 0)} د.ع)` : ""}`);
+      }
       summary = lines.join("\n");
     }
 
@@ -976,21 +1183,28 @@
       rawW,
       grams,
       purity: grade.purity,
+      pureGrams,
+      fineOz,
+      mithqals,
+      unitEquivalents,
       metalUsd,
       metalIqd,
       subUsd,
       subIqd,
+      bidUsd,
+      bidIqd,
       totUsd,
       totIqd,
       mkUsd,
       mkIqd,
       hasMk,
       mkMissingFx,
-      hasTax,
-      validTax,
-      taxPct,
-      taxUsd,
-      taxIqd,
+      hasSpread,
+      spVal,
+      spUsd,
+      spIqd,
+      spMissingFx,
+      anyMissingFx: mkMissingFx || spMissingFx,
       summary
     };
   }
@@ -1064,10 +1278,19 @@
     const curOz = parsePositive(ms.ozInput);
     const openOz = effectiveOpenOz(ms);
     const prevOz = effectivePrevCloseOz(ms);
+    const weeklyOpenOz = effectiveWeeklyOpenOz(ms);
+    const weeklyPrevOz = effectiveWeeklyPrevCloseOz(ms);
     const sess = getMarketSessionInfo();
 
-    document.getElementById("perfTitle").textContent = `أداء ${cfg.arabicName} اليومي (دولار ودينار)`;
-    const anySub = metalKey === "SILVER" && ((curOz && hasSubCent(curOz)) || (openOz && hasSubCent(openOz)) || (prevOz && hasSubCent(prevOz)));
+    const liveRefLabel = sess.isOpen ? "السعر المباشر" : "آخر سعر توقف عنده السوق";
+    const liveRefShort = sess.isOpen ? "المباشر" : "آخر توقف";
+
+    document.getElementById("perfTitle").textContent = `أداء ${cfg.arabicName} — الافتتاح والإغلاق اليومي والأسبوعي`;
+    const refLblEl = document.getElementById("perfLiveRefLabel");
+    refLblEl.textContent = `${liveRefLabel}:`;
+    refLblEl.style.color = sess.isOpen ? "var(--trend-up)" : "var(--accent-hi)";
+
+    const anySub = metalKey === "SILVER" && [curOz, openOz, prevOz, weeklyOpenOz, weeklyPrevOz].some((v) => v && hasSubCent(v));
     const dec = anySub ? 3 : 2;
     document.getElementById("perfCurUsd").textContent = curOz ? `$${formatNumber(curOz, dec)}` : "—";
     document.getElementById("perfCurIqd").textContent = curOz && fx ? `• ${formatNumber(curOz * fx, 0)} د.ع` : "";
@@ -1078,11 +1301,53 @@
     document.getElementById("sessionPhase").textContent = sess.phase;
     document.getElementById("baghdadClock").textContent = sess.iraqClockText;
 
-    function fillDiffTile(tileId, usdId, iqdId, refUsdId, refIqdId, refVal) {
+    // Scope switcher
+    const scope = appState.perfScope || "BOTH";
+    document.querySelectorAll(".scope-btn").forEach((b) => b.classList.toggle("active", b.dataset.scope === scope));
+    document.getElementById("dailyPerfPanel").classList.toggle("hidden", scope === "WEEKLY");
+    document.getElementById("weeklyPerfPanel").classList.toggle("hidden", scope === "DAILY");
+    document.getElementById("dailyCompareBadge").textContent = `مقارنة مع ${liveRefShort}`;
+    document.getElementById("weeklyCompareBadge").textContent = `مقارنة الافتتاح والإغلاق الأسبوعي مع ${liveRefLabel}`;
+    document.getElementById("tileVsOpenTitle").textContent = `مقارنة ${liveRefShort} مع الافتتاح اليومي`;
+    document.getElementById("tileVsCloseTitle").textContent = `مقارنة ${liveRefShort} مع الإغلاق اليومي`;
+    document.getElementById("tileVsWeeklyOpenTitle").textContent = `مقارنة ${liveRefShort} مع الافتتاح الأسبوعي`;
+    document.getElementById("tileVsWeeklyCloseTitle").textContent = `مقارنة ${liveRefShort} مع الإغلاق الأسبوعي`;
+
+    function fillGapCell(boxId, usdId, pctId, iqdId, targetVal, refVal) {
+      const box = document.getElementById(boxId);
+      box.classList.remove("up", "down");
+      if (targetVal && refVal && refVal > 0) {
+        const diff = roundTo(targetVal - refVal, 6);
+        const pct = (diff / refVal) * 100;
+        const sgn = diff > cfg.thresh ? 1 : diff < -cfg.thresh ? -1 : 0;
+        if (sgn > 0) box.classList.add("up");
+        else if (sgn < 0) box.classList.add("down");
+        const arrow = sgn > 0 ? "▲ " : sgn < 0 ? "▼ " : "";
+        const pfx = sgn > 0 ? "+" : sgn < 0 ? "-" : "";
+        const dirWord = sgn > 0 ? "ارتفاع " : sgn < 0 ? "انخفاض " : "";
+        const dDec = metalKey === "SILVER" && (anySub || (Math.abs(diff) < 1 && Math.abs(diff) >= cfg.thresh)) ? 3 : 2;
+        document.getElementById(usdId).textContent = `${arrow}${pfx}$${formatNumber(Math.abs(diff), dDec)}`;
+        document.getElementById(pctId).textContent = `${dirWord}${pfx}${formatNumber(Math.abs(pct), 2)}%`;
+        if (fx) {
+          const dIqd = diff * fx;
+          const iP = dIqd >= 0.5 ? "+" : dIqd <= -0.5 ? "-" : "";
+          document.getElementById(iqdId).textContent = `${iP}${formatNumber(Math.abs(dIqd), 0)} د.ع`;
+        } else {
+          document.getElementById(iqdId).textContent = "";
+        }
+      } else {
+        document.getElementById(usdId).textContent = "—";
+        document.getElementById(pctId).textContent = "";
+        document.getElementById(iqdId).textContent = "";
+      }
+    }
+
+    function fillDiffTile(tileId, usdId, pctId, iqdId, refUsdId, refIqdId, refVal) {
       const tile = document.getElementById(tileId);
       tile.classList.remove("up", "down");
       document.getElementById(refUsdId).textContent = refVal ? `$${formatNumber(refVal, dec)}` : "—";
       document.getElementById(refIqdId).textContent = refVal && fx ? `${formatNumber(refVal * fx, 0)} د.ع` : "";
+      const pctEl = document.getElementById(pctId);
       if (curOz && refVal && refVal > 0) {
         const diff = roundTo(curOz - refVal, 6);
         const pct = (diff / refVal) * 100;
@@ -1091,8 +1356,13 @@
         else if (signNum < 0) tile.classList.add("down");
         const arrow = signNum > 0 ? "▲ " : signNum < 0 ? "▼ " : "";
         const prefix = signNum > 0 ? "+" : signNum < 0 ? "-" : "";
+        const dirWord = signNum > 0 ? "ارتفاع" : signNum < 0 ? "انخفاض" : "ثبات";
         const dDec = metalKey === "SILVER" && (anySub || (Math.abs(diff) < 1 && Math.abs(diff) >= cfg.thresh)) ? 3 : 2;
-        document.getElementById(usdId).textContent = `${arrow}${prefix}$${formatNumber(Math.abs(diff), dDec)} (${prefix}${formatNumber(Math.abs(pct), 2)}%)`;
+        document.getElementById(usdId).textContent = `${arrow}${prefix}$${formatNumber(Math.abs(diff), dDec)}`;
+        if (pctEl) {
+          pctEl.textContent = `${dirWord} ${arrow}${prefix}${formatNumber(Math.abs(pct), 2)}%`;
+          pctEl.classList.toggle("hidden", false);
+        }
         if (fx) {
           const iqdDiff = diff * fx;
           const iPre = iqdDiff >= 0.5 ? "+" : iqdDiff <= -0.5 ? "-" : "";
@@ -1102,12 +1372,35 @@
         }
       } else {
         document.getElementById(usdId).textContent = "—";
+        if (pctEl) {
+          pctEl.textContent = "";
+          pctEl.classList.toggle("hidden", true);
+        }
         document.getElementById(iqdId).textContent = "";
       }
     }
 
-    fillDiffTile("tileVsOpen", "vsOpenUsd", "vsOpenIqd", "refOpenUsd", "refOpenIqd", openOz);
-    fillDiffTile("tileVsClose", "vsCloseUsd", "vsCloseIqd", "refCloseUsd", "refCloseIqd", prevOz);
+    // Daily Open, Close, Open<->Close Gap, and Live/Stop comparisons
+    document.getElementById("dailyOpenUsd").textContent = openOz ? `$${formatNumber(openOz, dec)}` : "—";
+    document.getElementById("dailyOpenIqd").textContent = openOz && fx ? `${formatNumber(openOz * fx, 0)} د.ع` : "";
+    document.getElementById("dailyCloseUsd").textContent = prevOz ? `$${formatNumber(prevOz, dec)}` : "—";
+    document.getElementById("dailyCloseIqd").textContent = prevOz && fx ? `${formatNumber(prevOz * fx, 0)} د.ع` : "";
+    fillGapCell("dailyGapBox", "dailyGapUsd", "dailyGapPct", "dailyGapIqd", openOz, prevOz);
+    fillDiffTile("tileVsOpen", "vsOpenUsd", "vsOpenPct", "vsOpenIqd", "refOpenUsd", "refOpenIqd", openOz);
+    fillDiffTile("tileVsClose", "vsCloseUsd", "vsClosePct", "vsCloseIqd", "refCloseUsd", "refCloseIqd", prevOz);
+
+    // Weekly Open, Close, Open<->Close Gap, and Live/Stop comparisons
+    const wkPrevInput = document.getElementById("weeklyPrevCloseInput");
+    if (document.activeElement !== wkPrevInput) wkPrevInput.value = ms.weeklyPrevCloseOzInput || "";
+    wkPrevInput.placeholder = weeklyPrevOz ? weeklyPrevOz.toFixed(metalKey === "SILVER" ? 3 : 2) : "تلقائي";
+
+    document.getElementById("weeklyOpenUsd").textContent = weeklyOpenOz ? `$${formatNumber(weeklyOpenOz, dec)}` : "—";
+    document.getElementById("weeklyOpenIqd").textContent = weeklyOpenOz && fx ? `${formatNumber(weeklyOpenOz * fx, 0)} د.ع` : "";
+    document.getElementById("weeklyCloseUsd").textContent = weeklyPrevOz ? `$${formatNumber(weeklyPrevOz, dec)}` : "—";
+    document.getElementById("weeklyCloseIqd").textContent = weeklyPrevOz && fx ? `${formatNumber(weeklyPrevOz * fx, 0)} د.ع` : "";
+    fillGapCell("weeklyGapBox", "weeklyGapUsd", "weeklyGapPct", "weeklyGapIqd", weeklyOpenOz, weeklyPrevOz);
+    fillDiffTile("tileVsWeeklyOpen", "vsWeeklyOpenUsd", "vsWeeklyOpenPct", "vsWeeklyOpenIqd", "refWeeklyOpenUsd", "refWeeklyOpenIqd", weeklyOpenOz);
+    fillDiffTile("tileVsWeeklyClose", "vsWeeklyCloseUsd", "vsWeeklyClosePct", "vsWeeklyCloseIqd", "refWeeklyCloseUsd", "refWeeklyCloseIqd", weeklyPrevOz);
 
     // Gram comparison
     const cmpSel = document.getElementById("cmpGradeSelect");
@@ -1126,7 +1419,7 @@
 
     const prevCloseInput = document.getElementById("prevCloseInput");
     if (document.activeElement !== prevCloseInput) prevCloseInput.value = ms.prevCloseOzInput;
-    prevCloseInput.placeholder = prevOz ? prevOz.toFixed(2) : "تلقائي";
+    prevCloseInput.placeholder = prevOz ? prevOz.toFixed(metalKey === "SILVER" ? 3 : 2) : "تلقائي";
     document.getElementById("prevCloseIqdHint").textContent = prevOz && fx ? `يعادل ${formatNumber(prevOz * fx, 0)} د.ع` : "";
 
     const nowG = curOz ? (curOz / TROY_OUNCE_GRAMS) * cmpGrade.purity : null;
@@ -1158,18 +1451,25 @@
       document.getElementById("cmpDiffIqd").textContent = "";
     }
 
-    // High/Low Bar
+    function fillRangeBar(lowUsdElId, lowIqdElId, highUsdElId, highIqdElId, fillElId, loV, hiV) {
+      const rDec = metalKey === "SILVER" && ((loV && hasSubCent(loV)) || (hiV && hasSubCent(hiV))) ? 3 : 2;
+      document.getElementById(lowUsdElId).textContent = `أدنى: ${loV ? "$" + formatNumber(loV, rDec) : "—"}`;
+      document.getElementById(lowIqdElId).textContent = loV && fx ? `${formatNumber(loV * fx, 0)} د.ع` : "";
+      document.getElementById(highUsdElId).textContent = `أعلى: ${hiV ? "$" + formatNumber(hiV, rDec) : "—"}`;
+      document.getElementById(highIqdElId).textContent = hiV && fx ? `${formatNumber(hiV * fx, 0)} د.ع` : "";
+      const ratioPct = hiV && loV && curOz && hiV - loV > cfg.thresh
+        ? Math.max(4, Math.min(100, ((curOz - loV) / (hiV - loV)) * 100))
+        : 50;
+      document.getElementById(fillElId).style.width = `${ratioPct}%`;
+    }
+
     const lowOz = ms.lowOz ? (curOz ? Math.min(ms.lowOz, curOz) : ms.lowOz) : curOz;
     const highOz = ms.highOz ? (curOz ? Math.max(ms.highOz, curOz) : ms.highOz) : curOz;
-    const rDec = metalKey === "SILVER" && ((lowOz && hasSubCent(lowOz)) || (highOz && hasSubCent(highOz))) ? 3 : 2;
-    document.getElementById("dayLowUsd").textContent = `أدنى: ${lowOz ? "$" + formatNumber(lowOz, rDec) : "—"}`;
-    document.getElementById("dayLowIqd").textContent = lowOz && fx ? `${formatNumber(lowOz * fx, 0)} د.ع` : "";
-    document.getElementById("dayHighUsd").textContent = `أعلى: ${highOz ? "$" + formatNumber(highOz, rDec) : "—"}`;
-    document.getElementById("dayHighIqd").textContent = highOz && fx ? `${formatNumber(highOz * fx, 0)} د.ع` : "";
-    const ratioPct = highOz && lowOz && curOz && highOz - lowOz > cfg.thresh
-      ? Math.max(4, Math.min(100, ((curOz - lowOz) / (highOz - lowOz)) * 100))
-      : 50;
-    document.getElementById("rangeFill").style.width = `${ratioPct}%`;
+    fillRangeBar("dayLowUsd", "dayLowIqd", "dayHighUsd", "dayHighIqd", "rangeFill", lowOz, highOz);
+
+    const wkLowOz = ms.weeklyLowOz ? (curOz ? Math.min(ms.weeklyLowOz, curOz) : ms.weeklyLowOz) : curOz;
+    const wkHighOz = ms.weeklyHighOz ? (curOz ? Math.max(ms.weeklyHighOz, curOz) : ms.weeklyHighOz) : curOz;
+    fillRangeBar("weekLowUsd", "weekLowIqd", "weekHighUsd", "weekHighIqd", "weekRangeFill", wkLowOz, wkHighOz);
 
     renderChart();
   }
@@ -1493,6 +1793,32 @@
     if (document.activeElement !== ozEl) ozEl.value = ms.ozInput;
     document.getElementById("ozIqdFooter").textContent = oz && fx ? `${formatNumber(oz * fx, 0)} د.ع` : "أدخل سعر الصرف للعرض بالدينار";
 
+    // Indicative Ounce Bid / Spot / Ask Strip
+    const spIn = parseNonNegative(ms.spreadInput);
+    let userSpreadOzUsd = 0;
+    if (oz && spIn && spIn > 0) {
+      if (ms.spreadMode === "PERCENT") {
+        userSpreadOzUsd = oz * (spIn / 100);
+      } else {
+        const rawUsd = ms.spreadCurrency === "USD" ? spIn : (fx ? spIn / fx : 0);
+        userSpreadOzUsd = ms.spreadScope === "PER_GRAM" ? rawUsd * TROY_OUNCE_GRAMS : rawUsd;
+      }
+    }
+    const ozAskUsd = oz && userSpreadOzUsd > 0 ? oz + userSpreadOzUsd : (ms.marketAskUsd || null);
+    const ozBidUsd = oz && userSpreadOzUsd > 0 ? Math.max(0, oz - userSpreadOzUsd) : (ms.marketBidUsd || null);
+    const ozDec = metalKey === "SILVER" ? 3 : 2;
+    const stripEl = document.getElementById("ingotBidAskStrip");
+    const showStrip = Boolean(oz && (ozAskUsd || ozBidUsd));
+    stripEl.classList.toggle("hidden", !showStrip);
+    if (showStrip) {
+      document.getElementById("ozAskUsd").textContent = ozAskUsd ? `$${formatNumber(ozAskUsd, ozDec)}` : "—";
+      document.getElementById("ozAskIqd").textContent = ozAskUsd && fx ? `${formatNumber(ozAskUsd * fx, 0)} د.ع` : "";
+      document.getElementById("ozSpotUsd").textContent = `$${formatNumber(oz, ozDec)}`;
+      document.getElementById("ozSpotIqd").textContent = fx ? `${formatNumber(oz * fx, 0)} د.ع` : "";
+      document.getElementById("ozBidUsd").textContent = ozBidUsd ? `$${formatNumber(ozBidUsd, ozDec)}` : "—";
+      document.getElementById("ozBidIqd").textContent = ozBidUsd && fx ? `${formatNumber(ozBidUsd * fx, 0)} د.ع` : "";
+    }
+
     // FX Card
     const fxMeta = FX_SOURCES[appState.fxSource];
     document.getElementById("fxBadge").textContent = fxMeta.badge;
@@ -1521,9 +1847,158 @@
       ratioCard.classList.remove("hidden");
       document.getElementById("ratioValue").textContent = `1 : ${formatNumber(ratio, 1)}`;
       document.getElementById("ratioDesc").textContent = `تعني أن أونصة ذهب واحدة تعادل قيمة ${formatNumber(ratio, 1)} أونصة فضة تقريباً (سعر الذهب ÷ سعر الفضة)، وتُستخدم لمقارنة قوة تسعير المعدنين.`;
+      document.getElementById("hubRefRatio").textContent = `1:${formatNumber(ratio, 1)}`;
     } else {
       ratioCard.classList.add("hidden");
+      document.getElementById("hubRefRatio").textContent = "—";
     }
+
+    // Compact Hub Live Reference Strip
+    document.getElementById("hubRefMetalName").textContent = cfg.arabicName;
+    document.getElementById("hubRefOzUsd").textContent = oz ? `$${formatNumber(oz, ozDec)}` : "—";
+    document.getElementById("hubRefFxIqd").textContent = fx ? `${formatNumber(fx, 0)} د.ع` : "—";
+  }
+
+  function renderPopularKarats() {
+    const metalKey = appState.activeMetal;
+    const cfg = METALS[metalKey];
+    const ms = appState[metalKey];
+    const fx = parsePositive(appState.fxInput);
+    const curOz = parsePositive(ms.ozInput);
+    const prevOz = effectivePrevCloseOz(ms);
+    const gramBase = curOz ? curOz / TROY_OUNCE_GRAMS : null;
+    const prevBase = prevOz ? prevOz / TROY_OUNCE_GRAMS : null;
+
+    document.getElementById("popularTitle").textContent = metalKey === "GOLD"
+      ? "أسعار الذهب الأكثر شعبية"
+      : "عيارات الفضة الأكثر شعبية";
+
+    const specs = metalKey === "GOLD"
+      ? [
+          { val: "21", sub: "الأكثر شعبية وتداولاً", flagship: true },
+          { val: "24", sub: "الذهب الخالص (سبائك)", flagship: true },
+          { val: "22", sub: "عيار 22 الخليجي", flagship: false },
+          { val: "18", sub: "مجوهرات عيار 18", flagship: false }
+        ]
+      : [
+          { val: "999", sub: "فضة خالصة (سبائك)", flagship: true },
+          { val: "925", sub: "إسترليني (الأكثر شعبية)", flagship: true },
+          { val: "999.9", sub: "فائقة النقاء 999.9", flagship: false },
+          { val: "900", sub: "مسكوكات وعملات", flagship: false }
+        ];
+
+    const flagGrid = document.getElementById("popularFlagshipGrid");
+    const secGrid = document.getElementById("popularSecondaryGrid");
+    flagGrid.replaceChildren();
+    secGrid.replaceChildren();
+
+    specs.forEach((sp) => {
+      const grade = cfg.grades.find((g) => g.value === sp.val);
+      if (!grade) return;
+      const usdPerG = gramBase ? gramBase * grade.purity : null;
+      const iqdPerG = usdPerG && fx ? usdPerG * fx : null;
+
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "popular-karat-card" + (sp.flagship ? " flagship" : "") + (ms.gradeVal === grade.value ? " selected" : "");
+      card.setAttribute("aria-pressed", String(ms.gradeVal === grade.value));
+
+      const topRow = document.createElement("div");
+      topRow.className = "popular-card-top";
+      const pill = document.createElement("span");
+      pill.className = "popular-karat-pill";
+      pill.textContent = metalKey === "GOLD" ? `عيار ${grade.label}` : `نقاوة ${grade.label}`;
+      topRow.appendChild(pill);
+
+      if (usdPerG && prevBase && prevBase > 0) {
+        const dUsd = usdPerG - prevBase * grade.purity;
+        const pct = (dUsd / (prevBase * grade.purity)) * 100;
+        const sgn = dUsd > cfg.thresh ? 1 : dUsd < -cfg.thresh ? -1 : 0;
+        const arrow = sgn > 0 ? "▲ " : sgn < 0 ? "▼ " : "";
+        const pfx = sgn > 0 ? "+" : sgn < 0 ? "-" : "";
+        const dBadge = document.createElement("span");
+        dBadge.className = "mono tiny-text bold ltr " + (sgn > 0 ? "delta-up" : sgn < 0 ? "delta-down" : "tiny-muted");
+        dBadge.textContent = `${arrow}${pfx}${formatNumber(Math.abs(pct), 2)}%`;
+        topRow.appendChild(dBadge);
+      }
+
+      const subEl = document.createElement("div");
+      subEl.className = "tiny-text tiny-muted";
+      subEl.textContent = sp.sub;
+
+      const priceEl = document.createElement("div");
+      priceEl.className = "popular-karat-price mono ltr";
+      priceEl.textContent = usdPerG ? `$${formatNumber(usdPerG, cfg.decimals)} / غ` : "—";
+
+      const iqdEl = document.createElement("div");
+      iqdEl.className = "tiny-text tiny-muted mono ltr";
+      iqdEl.textContent = iqdPerG ? `${formatNumber(iqdPerG, 0)} د.ع / غ` : "";
+
+      card.appendChild(topRow);
+      card.appendChild(subEl);
+      card.appendChild(priceEl);
+      if (iqdEl.textContent) card.appendChild(iqdEl);
+
+      if (sp.flagship && usdPerG) {
+        let bLabel = "";
+        let bUsd = null;
+        let bIqd = null;
+        if (metalKey === "GOLD" && grade.value === "21") {
+          bLabel = "المثقال (5 غ):";
+          bUsd = usdPerG * 5;
+          bIqd = iqdPerG ? iqdPerG * 5 : null;
+        } else if (metalKey === "GOLD" && grade.value === "24") {
+          bLabel = "أونصة (31.1 غ):";
+          bUsd = curOz;
+          bIqd = curOz && fx ? curOz * fx : null;
+        } else if (metalKey === "SILVER" && grade.value === "999") {
+          bLabel = "100 غرام:";
+          bUsd = usdPerG * 100;
+          bIqd = iqdPerG ? iqdPerG * 100 : null;
+        } else if (metalKey === "SILVER" && grade.value === "925") {
+          bLabel = "10 غرام:";
+          bUsd = usdPerG * 10;
+          bIqd = iqdPerG ? iqdPerG * 10 : null;
+        }
+        if (bLabel && bUsd !== null) {
+          const bench = document.createElement("div");
+          bench.className = "popular-karat-bench";
+          const lbl = document.createElement("span");
+          lbl.className = "tiny-muted";
+          lbl.textContent = bLabel;
+          const val = document.createElement("span");
+          val.className = "mono bold ltr accent-highlight";
+          val.textContent = bIqd ? `$${formatNumber(bUsd, 2)} • ${formatNumber(bIqd, 0)} د.ع` : `$${formatNumber(bUsd, 2)}`;
+          bench.appendChild(lbl);
+          bench.appendChild(val);
+          card.appendChild(bench);
+        }
+      }
+
+      card.addEventListener("click", () => {
+        appState[metalKey].gradeVal = grade.value;
+        appState[metalKey].cmpGradeVal = grade.value;
+        appState.activeHubTab = "PIECE";
+        saveToStorage();
+        renderAll();
+        document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      (sp.flagship ? flagGrid : secGrid).appendChild(card);
+    });
+  }
+
+  function renderHubTabsAndPanels() {
+    const tab = appState.activeHubTab || "PIECE";
+    document.querySelectorAll(".hub-tab-btn").forEach((b) => {
+      const active = b.dataset.hubTab === tab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.getElementById("hubPanelPiece").classList.toggle("hidden", tab !== "PIECE");
+    document.getElementById("hubPanelBudget").classList.toggle("hidden", tab !== "BUDGET");
+    document.getElementById("hubPanelTable").classList.toggle("hidden", tab !== "TABLE");
+    document.getElementById("hubPanelRates").classList.toggle("hidden", tab !== "RATES");
   }
 
   function renderGramTableAndPiece() {
@@ -1547,6 +2022,7 @@
       tr.addEventListener("click", () => {
         appState[metalKey].gradeVal = g.value;
         appState[metalKey].cmpGradeVal = g.value;
+        appState.activeHubTab = "PIECE";
         saveToStorage();
         renderAll();
       });
@@ -1608,18 +2084,29 @@
     document.getElementById("pieceTitle").textContent = cfg.pieceTitle;
     document.getElementById("pieceGradeLabel").textContent = cfg.gradeLabel;
 
-    const pGradeSel = document.getElementById("pieceGradeSelect");
-    if (pGradeSel.dataset.metal !== metalKey) {
-      pGradeSel.dataset.metal = metalKey;
-      pGradeSel.replaceChildren();
-      cfg.grades.forEach((g) => {
-        const opt = document.createElement("option");
-        opt.value = g.value;
-        opt.textContent = g.optionLabel;
-        pGradeSel.appendChild(opt);
+    const pillsContainer = document.getElementById("pieceGradePills");
+    pillsContainer.replaceChildren();
+    cfg.grades.forEach((g) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSelected = g.value === ms.gradeVal;
+      btn.className = "grade-pill-btn" + (isSelected ? " active" : "");
+      btn.setAttribute("aria-pressed", String(isSelected));
+      const mainLbl = document.createElement("span");
+      mainLbl.textContent = metalKey === "GOLD" ? `عيار ${g.label}` : g.label;
+      const subLbl = document.createElement("span");
+      subLbl.className = "grade-pill-sub mono ltr";
+      subLbl.textContent = `${formatNumber(g.purity * 100, g.value === "999.9" ? 2 : 1)}%`;
+      btn.appendChild(mainLbl);
+      btn.appendChild(subLbl);
+      btn.addEventListener("click", () => {
+        appState[metalKey].gradeVal = g.value;
+        appState[metalKey].cmpGradeVal = g.value;
+        saveToStorage();
+        renderAll();
       });
-    }
-    pGradeSel.value = ms.gradeVal;
+      pillsContainer.appendChild(btn);
+    });
 
     document.getElementById("weightUnitSelect").value = ms.weightUnit;
     const wEl = document.getElementById("weightInput");
@@ -1648,45 +2135,104 @@
     document.getElementById("makingCurrencySelect").value = ms.makingCurrency;
     const mkEl = document.getElementById("makingFeeInput");
     if (document.activeElement !== mkEl) mkEl.value = ms.makingFeeInput;
-    const txEl = document.getElementById("taxInput");
-    if (document.activeElement !== txEl) txEl.value = ms.taxInput;
+
+    // Spread controls
+    const isPercentSpread = (ms.spreadMode || "PERCENT") === "PERCENT";
+    document.getElementById("spreadModeShort").textContent = isPercentSpread ? "نسبة مئوية" : "مبلغ رقمي";
+    document.getElementById("spreadModePercentBtn").classList.toggle("active", isPercentSpread);
+    document.getElementById("spreadModeAmountBtn").classList.toggle("active", !isPercentSpread);
+    document.getElementById("spreadInputLayout").classList.toggle("amount-mode", !isPercentSpread);
+    document.getElementById("spreadScopeSelect").classList.toggle("hidden", isPercentSpread);
+    document.getElementById("spreadPercentPrefix").classList.toggle("hidden", !isPercentSpread);
+    document.getElementById("spreadCurrencySelect").classList.toggle("hidden", isPercentSpread);
+    document.getElementById("spreadScopeSelect").value = ms.spreadScope || "PER_GRAM";
+    document.getElementById("spreadCurrencySelect").value = ms.spreadCurrency || "USD";
+    const spEl = document.getElementById("spreadInput");
+    if (document.activeElement !== spEl) spEl.value = ms.spreadInput || "";
 
     const res = computePiece(metalKey, ms, fx);
+
+    // Simultaneous 5-Unit Equivalents Converter Strip
+    const eqStrip = document.getElementById("unitEquivalentsStrip");
+    const eqGrid = document.getElementById("unitEquivalentsGrid");
+    eqGrid.replaceChildren();
+    eqStrip.classList.toggle("hidden", !res.unitEquivalents.length);
+    res.unitEquivalents.forEach((eq) => {
+      const tile = document.createElement("div");
+      tile.className = "unit-eq-tile" + (eq.unit === ms.weightUnit ? " current" : "");
+      const vSpan = document.createElement("span");
+      vSpan.className = "mono tiny-bold" + (eq.unit === ms.weightUnit ? " accent-highlight" : "");
+      vSpan.textContent = eq.valText;
+      const lSpan = document.createElement("span");
+      lSpan.className = "tiny-text tiny-muted";
+      lSpan.textContent = eq.label;
+      tile.appendChild(vSpan);
+      tile.appendChild(lSpan);
+      eqGrid.appendChild(tile);
+    });
+
     document.getElementById("stagePreUsd").textContent = res.metalUsd !== null ? `$${formatNumber(res.metalUsd, 2)}` : "—";
     document.getElementById("stagePreIqd").textContent = res.metalIqd !== null ? `${formatNumber(res.metalIqd, 0)} د.ع` : "";
     document.getElementById("stagePostUsd").textContent = res.subUsd !== null ? `$${formatNumber(res.subUsd, 2)}` : (res.mkMissingFx ? "بحاجة لسعر الصرف" : "—");
     document.getElementById("stagePostIqd").textContent = res.subIqd !== null && !res.mkMissingFx ? `${formatNumber(res.subIqd, 0)} د.ع` : "";
 
-    document.getElementById("totalLabel").textContent = res.hasMk && res.hasTax
-      ? "السعر الإجمالي (شامل المصنعية والضريبة)"
-      : res.hasMk
-        ? "السعر الإجمالي (شامل المصنعية / الصياغة)"
-        : res.hasTax
-          ? "السعر الإجمالي (شامل الضريبة)"
-          : res.metalUsd !== null ? `السعر الإجمالي (${cfg.arabicName} خام)` : "السعر الإجمالي";
+    const bidAskGrid = document.getElementById("spreadBidAskGrid");
+    bidAskGrid.classList.toggle("hidden", !res.hasSpread);
+    if (res.hasSpread) {
+      document.getElementById("stageAskUsd").textContent = res.totUsd !== null
+        ? `$${formatNumber(res.totUsd, 2)}`
+        : (res.anyMissingFx ? "بحاجة لسعر الصرف" : "—");
+      document.getElementById("stageAskIqd").textContent = res.totIqd !== null && !res.anyMissingFx
+        ? `${formatNumber(res.totIqd, 0)} د.ع`
+        : "";
+      document.getElementById("stageBidUsd").textContent = res.bidUsd !== null ? `$${formatNumber(res.bidUsd, 2)}` : "—";
+      document.getElementById("stageBidIqd").textContent = res.bidIqd !== null ? `${formatNumber(res.bidIqd, 0)} د.ع` : "";
+    }
+
+    const extras = [];
+    if (res.hasMk) extras.push("المصنعية");
+    if (res.hasSpread) extras.push("السبريد");
+    const baseTotalLabel = extras.length
+      ? `السعر الإجمالي (شامل ${extras.join(" و")})`
+      : (res.metalUsd !== null ? `السعر الإجمالي (${cfg.arabicName} خام)` : "السعر الإجمالي");
+    document.getElementById("totalLabel").textContent = res.hasSpread ? `${baseTotalLabel} — Ask` : baseTotalLabel;
 
     document.getElementById("totalUsd").textContent = `$${res.totUsd !== null ? formatNumber(res.totUsd, 2) : "—"}`;
     document.getElementById("totalIqd").textContent = fx && res.totIqd !== null
       ? `${formatNumber(res.totIqd, 0)} دينار عراقي`
-      : (res.mkMissingFx ? "أدخل سعر الصرف لتحويل مصنعية الدينار إلى دولار" : "");
+      : (res.mkMissingFx
+          ? "أدخل سعر الصرف لتحويل مصنعية الدينار إلى دولار"
+          : (res.spMissingFx ? "أدخل سعر الصرف لتحويل سبريد الدينار إلى دولار" : ""));
 
     const detailsEl = document.getElementById("breakdownDetails");
     detailsEl.replaceChildren();
     const rows = [];
     if (res.grams && ms.weightUnit !== "GRAM") rows.push(["الوزن المعادل بالغرام:", `${formatNumber(res.grams, 3)} غ`]);
-    if (res.grams) rows.push([cfg.pureLabel, `${formatNumber(res.grams * res.purity, 3)} غ`]);
+    if (res.pureGrams) rows.push([cfg.pureLabel, `${formatNumber(res.pureGrams, 3)} غ`]);
+    if (res.fineOz) rows.push(["الأونصة الخالصة (المعيار العالمي):", `${formatNumber(res.fineOz, 4)} أونصة خالصة`]);
+    if (res.mithqals) rows.push(["المعادل بالمثقال العراقي:", `${formatNumber(res.mithqals, 2)} مثقال`]);
     if (res.hasMk) {
       const mkTxt = res.mkUsd !== null
         ? `$${formatNumber(res.mkUsd, 2)}${fx && res.mkIqd !== null ? ` (${formatNumber(res.mkIqd, 0)} د.ع)` : ""}`
         : `${formatNumber(res.mkIqd, 0)} د.ع`;
       rows.push(["أجور المصنعية:", mkTxt]);
     }
-    if (res.validTax) {
+    if (res.hasSpread) {
+      const spLabel = (ms.spreadMode || "PERCENT") === "PERCENT"
+        ? `السبريد / الهامش (${formatNumber(res.spVal, 2)}%):`
+        : `السبريد / الهامش (${(ms.spreadScope || "PER_GRAM") === "PER_GRAM" ? "لكل غرام" : "شامل"}):`;
+      const spTxt = res.spUsd !== null
+        ? `$${formatNumber(res.spUsd, 2)}${fx && res.spIqd !== null ? ` (${formatNumber(res.spIqd, 0)} د.ع)` : ""}`
+        : `${formatNumber(res.spIqd, 0)} د.ع`;
+      rows.push([spLabel, spTxt]);
+    }
+    if (res.hasSpread && res.bidUsd !== null) {
       rows.push([
-        `الضريبة (${formatNumber(res.taxPct, 1)}%):`,
-        `$${formatNumber(res.taxUsd, 2)}${fx && res.taxIqd > 0 ? ` (${formatNumber(res.taxIqd, 0)} د.ع)` : ""}`
+        "سعر الاسترداد / البيع (Bid):",
+        `$${formatNumber(res.bidUsd, 2)}${fx && res.bidIqd !== null ? ` (${formatNumber(res.bidIqd, 0)} د.ع)` : ""}`
       ]);
     }
+
     detailsEl.classList.toggle("hidden", rows.length === 0);
     rows.forEach(([lbl, val]) => {
       const r = document.createElement("div");
@@ -1707,12 +2253,40 @@
     document.getElementById("saveValuationBtn").disabled = !hasSummary;
     document.getElementById("shareInvoiceBtn").disabled = !hasSummary;
 
-    // Reverse budget
-    document.getElementById("budgetHint").textContent = `يحسب الوزن التقريبي لـ ${res.grade.shortOpt} شامل المصنعية والضريبة المحددة أعلاه.`;
+    // Reverse budget (exact inverse with Making + Spread (% or fixed $/IQD), tax-free)
+    document.getElementById("budgetHint").textContent = `يحسب الوزن التقريبي لـ ${res.grade.shortOpt} شامل المصنعية والسبريد المحددة أعلاه.`;
     document.getElementById("budgetCurrencySelect").value = ms.budgetCurrency;
     const bEl = document.getElementById("budgetInput");
     if (document.activeElement !== bEl) bEl.value = ms.budgetInput;
     bEl.placeholder = ms.budgetCurrency === "IQD" ? "1000000" : "500";
+
+    const presetsEl = document.getElementById("budgetPresetsRow");
+    presetsEl.replaceChildren();
+    const presets = ms.budgetCurrency === "IQD"
+      ? [
+          { val: "250000", lbl: "250 ألف د.ع" },
+          { val: "500000", lbl: "500 ألف د.ع" },
+          { val: "1000000", lbl: "1 مليون د.ع" },
+          { val: "2000000", lbl: "2 مليون د.ع" }
+        ]
+      : [
+          { val: "100", lbl: "$100" },
+          { val: "500", lbl: "$500" },
+          { val: "1000", lbl: "$1,000" },
+          { val: "2500", lbl: "$2,500" }
+        ];
+    presets.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fx-pill" + (ms.budgetInput === p.val ? " active" : "");
+      btn.textContent = p.lbl;
+      btn.addEventListener("click", () => {
+        appState[metalKey].budgetInput = p.val;
+        saveToStorage();
+        renderGramTableAndPiece();
+      });
+      presetsEl.appendChild(btn);
+    });
 
     const budgetVal = parsePositive(ms.budgetInput);
     const warnEl = document.getElementById("budgetWarning");
@@ -1724,19 +2298,30 @@
 
     if (curOz && budgetVal) {
       const mkNum = parseNonNegative(ms.makingFeeInput) || 0;
-      const needsFx = ms.budgetCurrency === "IQD" || (mkNum > 0 && ms.makingCurrency === "IQD");
+      const spNum = parseNonNegative(ms.spreadInput) || 0;
+      const spMode = ms.spreadMode || "PERCENT";
+      const spScope = ms.spreadScope || "PER_GRAM";
+      const spCurr = ms.spreadCurrency || "USD";
+      const needsFx = ms.budgetCurrency === "IQD" ||
+        (mkNum > 0 && ms.makingCurrency === "IQD") ||
+        (spNum > 0 && spMode === "AMOUNT" && spCurr === "IQD");
       if (needsFx && !fx) {
         warnEl.textContent = "أدخل سعر صرف الدولار لتحويل الميزانية بالدينار العراقي.";
         warnEl.classList.remove("hidden");
       } else {
         const budgetUsd = ms.budgetCurrency === "USD" ? budgetVal : budgetVal / fx;
-        const taxMult = 1 + (parseNonNegative(ms.taxInput) || 0) / 100;
+        const spreadPctMult = spNum > 0 && spMode === "PERCENT" ? 1 + spNum / 100 : 1;
         const mkPerG = mkNum > 0 && ms.makingType === "PER_GRAM" ? (ms.makingCurrency === "USD" ? mkNum : mkNum / fx) : 0;
         const mkFixed = mkNum > 0 && ms.makingType === "TOTAL" ? (ms.makingCurrency === "USD" ? mkNum : mkNum / fx) : 0;
-        const netUsd = budgetUsd / taxMult - mkFixed;
-        const effPerG = (curOz / TROY_OUNCE_GRAMS) * res.purity + mkPerG;
-        if (mkFixed > 0 && netUsd <= 0) {
-          warnEl.textContent = "الميزانية أقل من أجور المصنعية الثابتة المحددة.";
+        const spPerG = spNum > 0 && spMode === "AMOUNT" && spScope === "PER_GRAM" ? (spCurr === "USD" ? spNum : spNum / fx) : 0;
+        const spFixed = spNum > 0 && spMode === "AMOUNT" && spScope === "TOTAL" ? (spCurr === "USD" ? spNum : spNum / fx) : 0;
+
+        const netBeforeSpread = (budgetUsd - spFixed) / spreadPctMult;
+        const netUsd = netBeforeSpread - mkFixed;
+        const effPerG = (curOz / TROY_OUNCE_GRAMS) * res.purity + mkPerG + spPerG / spreadPctMult;
+
+        if ((mkFixed > 0 || spFixed > 0) && netUsd <= 0) {
+          warnEl.textContent = "الميزانية أقل من أجور المصنعية / السبريد الثابت المحدد.";
           warnEl.classList.remove("hidden");
         } else if (netUsd > 0 && effPerG > 0) {
           const bGrams = netUsd / effPerG;
@@ -1813,8 +2398,10 @@
     document.getElementById("tabGold").classList.toggle("active", appState.activeMetal === "GOLD");
     document.getElementById("tabSilver").classList.toggle("active", appState.activeMetal === "SILVER");
     renderSyncBanner();
+    renderPopularKarats();
     renderInputsAndFx();
     renderPerformanceAndChart();
+    renderHubTabsAndPanels();
     renderGramTableAndPiece();
     renderSaved();
   }
@@ -1911,12 +2498,23 @@
       ms.makingFeeInput = "";
       ms.makingType = "PER_GRAM";
       ms.makingCurrency = "USD";
-      ms.taxInput = "";
+      ms.spreadInput = "";
+      ms.spreadMode = "PERCENT";
+      ms.spreadScope = "PER_GRAM";
+      ms.spreadCurrency = "USD";
       ms.budgetInput = "";
       ms.budgetCurrency = "IQD";
       saveToStorage();
       renderAll();
       showToast("تم تفريغ حقول القطعة الحالية");
+    });
+
+    document.querySelectorAll(".scope-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.perfScope = btn.dataset.scope;
+        saveToStorage();
+        renderPerformanceAndChart();
+      });
     });
 
     document.getElementById("ozInput").addEventListener("input", (e) => {
@@ -1934,6 +2532,16 @@
       const ms = appState[appState.activeMetal];
       ms.prevCloseOzInput = clean;
       ms.prevCloseAuto = clean.trim().length === 0;
+      saveToStorage();
+      renderAll();
+    });
+
+    document.getElementById("weeklyPrevCloseInput").addEventListener("input", (e) => {
+      const clean = sanitizeDecimalInput(e.target.value);
+      e.target.value = clean;
+      const ms = appState[appState.activeMetal];
+      ms.weeklyPrevCloseOzInput = clean;
+      ms.weeklyPrevCloseAuto = clean.trim().length === 0;
       saveToStorage();
       renderAll();
     });
@@ -2060,12 +2668,52 @@
       renderAll();
     });
 
-    // Piece calculator inputs
-    document.getElementById("pieceGradeSelect").addEventListener("change", (e) => {
-      appState[appState.activeMetal].gradeVal = e.target.value;
-      saveToStorage();
-      renderAll();
+    // Quick-jump bar & Hub navigation
+    document.querySelectorAll(".quick-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".quick-jump-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        const jump = btn.dataset.jump;
+        if (jump === "popular") {
+          document.getElementById("popularKaratsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (jump === "hub-piece") {
+          appState.activeHubTab = "PIECE";
+          saveToStorage();
+          renderHubTabsAndPanels();
+          document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (jump === "market") {
+          document.getElementById("marketPerfSection").scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (jump === "saved") {
+          const savedCard = document.getElementById("savedCard");
+          if (savedCard.classList.contains("hidden")) {
+            showToast("لا توجد تسعيرات محفوظة بعد — اضغط «حفظ» داخل الحاسبة.");
+          } else {
+            savedCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      });
     });
+
+    document.getElementById("popularToHubBtn").addEventListener("click", () => {
+      appState.activeHubTab = "PIECE";
+      saveToStorage();
+      renderHubTabsAndPanels();
+      document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    document.getElementById("hubRefStripBtn").addEventListener("click", () => {
+      appState.activeHubTab = "RATES";
+      saveToStorage();
+      renderHubTabsAndPanels();
+    });
+
+    document.querySelectorAll(".hub-tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.activeHubTab = btn.dataset.hubTab || "PIECE";
+        saveToStorage();
+        renderHubTabsAndPanels();
+      });
+    });
+
     document.getElementById("weightUnitSelect").addEventListener("change", (e) => {
       appState[appState.activeMetal].weightUnit = e.target.value;
       saveToStorage();
@@ -2095,11 +2743,32 @@
       saveToStorage();
       renderGramTableAndPiece();
     });
-    document.getElementById("taxInput").addEventListener("input", (e) => {
+    document.querySelectorAll(".spread-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState[appState.activeMetal].spreadMode = btn.dataset.spreadMode;
+        saveToStorage();
+        renderInputsAndFx();
+        renderGramTableAndPiece();
+      });
+    });
+    document.getElementById("spreadScopeSelect").addEventListener("change", (e) => {
+      appState[appState.activeMetal].spreadScope = e.target.value;
+      saveToStorage();
+      renderInputsAndFx();
+      renderGramTableAndPiece();
+    });
+    document.getElementById("spreadCurrencySelect").addEventListener("change", (e) => {
+      appState[appState.activeMetal].spreadCurrency = e.target.value;
+      saveToStorage();
+      renderInputsAndFx();
+      renderGramTableAndPiece();
+    });
+    document.getElementById("spreadInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
       e.target.value = clean;
-      appState[appState.activeMetal].taxInput = clean;
+      appState[appState.activeMetal].spreadInput = clean;
       saveToStorage();
+      renderInputsAndFx();
       renderGramTableAndPiece();
     });
     document.getElementById("budgetCurrencySelect").addEventListener("change", (e) => {

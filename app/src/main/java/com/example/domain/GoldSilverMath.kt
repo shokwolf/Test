@@ -11,9 +11,13 @@ import com.example.model.MetalType
 import com.example.model.OunceComparisonSideUi
 import com.example.model.OuncePerformanceUi
 import com.example.model.PieceBreakdownUi
+import com.example.model.PopularKaratUi
 import com.example.model.PricePoint
+import com.example.model.SpreadMode
 import com.example.model.TROY_OUNCE_GRAMS
+import com.example.model.UnitEquivalentUi
 import com.example.model.WeeklyChartHistory
+import com.example.model.WeightUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -34,12 +38,12 @@ object GoldSilverMath {
   ): Double? {
     if (intradaySeries.isEmpty()) return null
     val refDayKey = currentDayKey?.takeIf { it.isNotBlank() }
-      ?: MarketTimeUtils.getTradingSessionKey(intradaySeries.last().timestampMs)
+      ?: MarketTimeUtils.getActiveTradingSessionKey(intradaySeries.last().timestampMs)
     return intradaySeries
       .lastOrNull { pt ->
         pt.priceUsd.isFinite() &&
           pt.priceUsd > 0.0 &&
-          MarketTimeUtils.getTradingSessionKey(pt.timestampMs) < refDayKey
+          MarketTimeUtils.getActiveTradingSessionKey(pt.timestampMs) < refDayKey
       }
       ?.priceUsd
   }
@@ -50,35 +54,65 @@ object GoldSilverMath {
     apiPrevClose: Double? = null,
     apiOpen: Double? = null,
     nowMs: Long = System.currentTimeMillis(),
+    bidUsd: Double? = null,
+    askUsd: Double? = null,
   ): MetalState {
     if (!price.isFinite() || price <= 0.0) return ms
-    val sessionKey = MarketTimeUtils.getTradingSessionKey(nowMs)
+    val sessionKey = MarketTimeUtils.getActiveTradingSessionKey(nowMs)
+    val marketOpen = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
 
     var updated = ms
     val currentOpen = updated.openOz
+    val isForwardDayAdvance = updated.dayKey.isNotEmpty() && updated.dayKey < sessionKey
+    val isHealingWeekendDayKey = updated.dayKey.isNotEmpty() && updated.dayKey > sessionKey
     val isNewDay = updated.dayKey != sessionKey || currentOpen == null || !currentOpen.isFinite()
 
+    val priceDecimals = if (price < 200.0) 3 else 2
+
     if (isNewDay) {
-      val prevCloseStr = if (updated.dayKey.isNotEmpty() && updated.dayKey != sessionKey) {
-        val lastSeen = updated.lastSeenOz
-        if (updated.prevCloseAuto && lastSeen != null && lastSeen.isFinite() && lastSeen > 0.0) {
-          MarketTimeUtils.formatFixedInput(lastSeen, 2)
+      if (isHealingWeekendDayKey) {
+        val activeDayBars = updated.intradaySeries.filter {
+          it.priceUsd.isFinite() && it.priceUsd > 0.0 &&
+            MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == sessionKey
+        }
+        val healedOpen = activeDayBars.firstOrNull()?.priceUsd ?: apiOpen?.takeIf { it.isFinite() && it > 0.0 } ?: currentOpen ?: price
+        val healedHigh = listOfNotNull(activeDayBars.maxOfOrNull { it.priceUsd }, healedOpen, price).maxOrNull() ?: price
+        val healedLow = listOfNotNull(activeDayBars.minOfOrNull { it.priceUsd }, healedOpen, price).minOrNull() ?: price
+        val priorFromHist = extractPriorDayClose(updated.intradaySeries, sessionKey)
+        val healedPrevStr = if (updated.prevCloseAuto && priorFromHist != null) {
+          MarketTimeUtils.formatFixedInput(priorFromHist, if (priorFromHist < 200.0) 3 else 2)
         } else {
           updated.prevCloseOzInput
         }
+        updated = updated.copy(
+          dayKey = sessionKey,
+          openOz = healedOpen,
+          highOz = healedHigh,
+          lowOz = healedLow,
+          prevCloseOzInput = healedPrevStr,
+        )
       } else {
-        updated.prevCloseOzInput
-      }
+        val prevCloseStr = if (isForwardDayAdvance) {
+          val lastSeen = updated.lastSeenOz
+          if (updated.prevCloseAuto && lastSeen != null && lastSeen.isFinite() && lastSeen > 0.0) {
+            MarketTimeUtils.formatFixedInput(lastSeen, if (lastSeen < 200.0) 3 else 2)
+          } else {
+            updated.prevCloseOzInput
+          }
+        } else {
+          updated.prevCloseOzInput
+        }
 
-      val openVal = if (apiOpen != null && apiOpen.isFinite() && apiOpen > 0.0) apiOpen else price
-      updated = updated.copy(
-        dayKey = sessionKey,
-        openOz = openVal,
-        highOz = max(openVal, price),
-        lowOz = min(openVal, price),
-        prevCloseOzInput = prevCloseStr,
-        series = if (updated.dayKey.isNotEmpty() && updated.dayKey != sessionKey) emptyList() else updated.series,
-      )
+        val openVal = if (apiOpen != null && apiOpen.isFinite() && apiOpen > 0.0) apiOpen else price
+        updated = updated.copy(
+          dayKey = sessionKey,
+          openOz = openVal,
+          highOz = max(openVal, price),
+          lowOz = min(openVal, price),
+          prevCloseOzInput = prevCloseStr,
+          series = if (isForwardDayAdvance) emptyList() else updated.series,
+        )
+      }
     } else {
       val existingOpen = currentOpen
       val firstSeriesPrice = updated.series.firstOrNull()?.priceUsd
@@ -97,23 +131,21 @@ object GoldSilverMath {
     if (updated.prevCloseAuto) {
       val priorFromHist = extractPriorDayClose(updated.intradaySeries, sessionKey)
       if (apiPrevClose != null && apiPrevClose.isFinite() && apiPrevClose > 0.0) {
-        updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(apiPrevClose, 2))
+        updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(apiPrevClose, priceDecimals))
       } else if (priorFromHist != null) {
         val currentPrev = MarketTimeUtils.parsePositive(updated.prevCloseOzInput)
         val openVal = updated.openOz
         if (currentPrev == null || (openVal != null && abs(currentPrev - openVal) < 0.01 && abs(priorFromHist - openVal) >= 0.01)) {
-          updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(priorFromHist, 2))
+          updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(priorFromHist, priceDecimals))
         }
       } else if (MarketTimeUtils.parsePositive(updated.prevCloseOzInput) == null) {
         val fallbackOpen = updated.openOz ?: price
-        updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(fallbackOpen, 2))
+        updated = updated.copy(prevCloseOzInput = MarketTimeUtils.formatFixedInput(fallbackOpen, priceDecimals))
       }
     }
 
-    val priceDecimals = if (price < 200.0) 3 else 2
     val tickThreshold = if (price < 200.0) 0.0005 else 0.005
     val lastPt = updated.series.lastOrNull()
-    val marketOpen = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
     val shouldAppendLive = lastPt == null ||
       abs(lastPt.priceUsd - price) >= tickThreshold ||
       (marketOpen && (nowMs - lastPt.timestampMs) >= 3500L)
@@ -126,7 +158,8 @@ object GoldSilverMath {
 
     val weekKey = MarketTimeUtils.getWeeklySessionKey(nowMs)
     val hasHistoricalBaseline = updated.weeklyHistorySyncedAtMs > 0L || updated.weeklySeries.size >= 6
-    val rollingCutoffMs = nowMs - 8L * 86_400_000L
+    val rollingCutoffMs = nowMs - 14L * 86_400_000L
+    val weekRolledOver = updated.weekKey.isNotEmpty() && updated.weekKey < weekKey
     val isNewWeekWithoutHistory = !hasHistoricalBaseline && updated.weekKey.isNotEmpty() && updated.weekKey != weekKey
 
     val baseWeeklySeries = when {
@@ -137,9 +170,14 @@ object GoldSilverMath {
     }
 
     val nextWeeklyOpen = when {
+      weekRolledOver -> updated.openOz ?: price
       isNewWeekWithoutHistory -> updated.openOz ?: price
-      hasHistoricalBaseline && baseWeeklySeries.isNotEmpty() ->
-        updated.weeklyOpenOz?.takeIf { it.isFinite() && it > 0.0 } ?: baseWeeklySeries.first().priceUsd
+      hasHistoricalBaseline && baseWeeklySeries.isNotEmpty() -> {
+        val wkOpenFromHist = baseWeeklySeries.firstOrNull {
+          MarketTimeUtils.getWeeklySessionKey(it.timestampMs) == weekKey
+        }?.priceUsd
+        updated.weeklyOpenOz?.takeIf { it.isFinite() && it > 0.0 } ?: wkOpenFromHist ?: baseWeeklySeries.first().priceUsd
+      }
       updated.weeklyOpenOz == null || !updated.weeklyOpenOz.isFinite() || updated.weeklyOpenOz <= 0.0 -> {
         if (updated.weekKey.isEmpty() && ms.series.isNotEmpty()) {
           baseWeeklySeries.firstOrNull()?.priceUsd ?: updated.openOz ?: price
@@ -154,8 +192,14 @@ object GoldSilverMath {
     }
 
     val nextWeeklyPrevClose = when {
+      weekRolledOver -> updated.lastSeenOz ?: updated.weeklyPrevCloseOz
       isNewWeekWithoutHistory -> updated.lastSeenOz ?: updated.weeklyPrevCloseOz
       else -> updated.weeklyPrevCloseOz
+    }
+    val nextWeeklyPrevCloseInput = if (weekRolledOver && updated.weeklyPrevCloseAuto && nextWeeklyPrevClose != null) {
+      MarketTimeUtils.formatFixedInput(nextWeeklyPrevClose, priceDecimals)
+    } else {
+      updated.weeklyPrevCloseOzInput
     }
 
     val lastWeekly = baseWeeklySeries.lastOrNull()
@@ -166,12 +210,16 @@ object GoldSilverMath {
     val allowSamePriceHeartbeat = !hasHistoricalBaseline &&
       lastWeekly != null &&
       (nowMs - lastWeekly.timestampMs) >= 15L * 60_000L &&
-      MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
+      marketOpen
 
-    val shouldAppendWeekly = lastWeekly == null ||
-      significantMove ||
-      (priceChanged && (nowMs - lastWeekly.timestampMs) >= minIntervalMs) ||
-      allowSamePriceHeartbeat
+    val shouldAppendWeekly = if (marketOpen || baseWeeklySeries.isEmpty()) {
+      lastWeekly == null ||
+        significantMove ||
+        (priceChanged && (nowMs - lastWeekly.timestampMs) >= minIntervalMs) ||
+        allowSamePriceHeartbeat
+    } else {
+      false
+    }
 
     val nextWeeklySeries = if (shouldAppendWeekly) {
       val compacted = if (baseWeeklySeries.size >= 420) {
@@ -187,13 +235,17 @@ object GoldSilverMath {
       baseWeeklySeries
     }
 
-    val intradayCutoffMs = nowMs - 36L * 3_600_000L
+    val intradayCutoffMs = nowMs - 84L * 3_600_000L
     val baseIntraday = updated.intradaySeries.filter { it.timestampMs >= intradayCutoffMs }
     val lastIntraday = baseIntraday.lastOrNull()
     val intradayChanged = lastIntraday == null || abs(price - lastIntraday.priceUsd) >= tickThreshold
-    val shouldSeedOrAppendIntraday = lastIntraday == null ||
-      (intradayChanged && (nowMs - lastIntraday.timestampMs) >= 45_000L) ||
-      (MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen && (nowMs - lastIntraday.timestampMs) >= 5L * 60_000L)
+    val shouldSeedOrAppendIntraday = if (marketOpen || baseIntraday.isEmpty()) {
+      lastIntraday == null ||
+        (intradayChanged && (nowMs - lastIntraday.timestampMs) >= 45_000L) ||
+        (marketOpen && (nowMs - lastIntraday.timestampMs) >= 5L * 60_000L)
+    } else {
+      false
+    }
     val nextIntradaySeries = if (shouldSeedOrAppendIntraday) {
       val trimmed = if (baseIntraday.size >= 450) baseIntraday.drop(baseIntraday.size - 449) else baseIntraday
       trimmed + PricePoint(MarketTimeUtils.roundTo(price, priceDecimals), nowMs)
@@ -201,12 +253,28 @@ object GoldSilverMath {
       baseIntraday
     }
 
+    val nextWeeklyHigh = if (weekRolledOver || isNewWeekWithoutHistory) {
+      max(nextWeeklyOpen, price)
+    } else {
+      max(max(updated.weeklyHighOz ?: price, price), nextWeeklyOpen)
+    }
+    val nextWeeklyLow = if (weekRolledOver || isNewWeekWithoutHistory) {
+      min(nextWeeklyOpen, price)
+    } else {
+      min(min(updated.weeklyLowOz ?: price, price), nextWeeklyOpen)
+    }
+
     return updated.copy(
       lastSeenOz = price,
+      marketBidUsd = bidUsd?.takeIf { it.isFinite() && it > 0.0 } ?: updated.marketBidUsd,
+      marketAskUsd = askUsd?.takeIf { it.isFinite() && it > 0.0 } ?: updated.marketAskUsd,
       series = nextSeries,
       weekKey = weekKey,
       weeklyOpenOz = nextWeeklyOpen,
       weeklyPrevCloseOz = nextWeeklyPrevClose,
+      weeklyPrevCloseOzInput = nextWeeklyPrevCloseInput,
+      weeklyHighOz = nextWeeklyHigh,
+      weeklyLowOz = nextWeeklyLow,
       weeklySeries = nextWeeklySeries,
       intradaySeries = nextIntradaySeries,
     )
@@ -224,9 +292,9 @@ object GoldSilverMath {
     if (allClean.isEmpty()) return ms
 
     val lastHistTs = allClean.last().timestampMs
-    val lastHistDayKey = MarketTimeUtils.getTradingSessionKey(lastHistTs)
+    val lastHistDayKey = MarketTimeUtils.getActiveTradingSessionKey(lastHistTs)
     val window36h = allClean.filter { it.timestampMs >= lastHistTs - 36L * 3_600_000L }
-    val hasPriorSessionIn36h = window36h.any { MarketTimeUtils.getTradingSessionKey(it.timestampMs) < lastHistDayKey }
+    val hasPriorSessionIn36h = window36h.any { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) < lastHistDayKey }
     val windowed = if (hasPriorSessionIn36h) {
       window36h
     } else {
@@ -248,40 +316,55 @@ object GoldSilverMath {
         timestampMs = pt.timestampMs,
       )
     }
+    val scaledLatestDayOpen = history.latestDayOpenUsd
+      ?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
+    val scaledDayHigh = history.dayHighUsd
+      ?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
+    val scaledDayLow = history.dayLowUsd
+      ?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
+    val scaledMetaPrevClose = history.prevClosePriceUsd
+      ?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
 
+    val isMarketOpenNow = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
     val localTickThresh = if (decimals >= 3) 0.0005 else 0.005
     val lastScaledMs = scaledHist.last().timestampMs
-    val newerLocalPoints = (ms.intradaySeries + ms.series)
-      .filter { pt ->
-        pt.timestampMs > lastScaledMs + 45_000L &&
-          pt.timestampMs <= nowMs + 60_000L &&
-          pt.priceUsd.isFinite() &&
-          pt.priceUsd > 0.0 &&
-          abs(pt.priceUsd - scaledHist.last().priceUsd) / scaledHist.last().priceUsd < 0.12
-      }
-      .sortedBy { it.timestampMs }
-      .fold(mutableListOf<PricePoint>()) { acc, pt ->
-        val prev = acc.lastOrNull()
-        if (prev == null || (pt.timestampMs - prev.timestampMs) >= 45_000L || abs(pt.priceUsd - prev.priceUsd) >= localTickThresh) {
-          acc.add(PricePoint(MarketTimeUtils.roundTo(pt.priceUsd, decimals), pt.timestampMs))
+    val newerLocalPoints = if (isMarketOpenNow) {
+      (ms.intradaySeries + ms.series)
+        .filter { pt ->
+          pt.timestampMs > lastScaledMs + 45_000L &&
+            pt.timestampMs <= nowMs + 60_000L &&
+            MarketTimeUtils.getMarketSessionInfo(pt.timestampMs).isOpen &&
+            pt.priceUsd.isFinite() &&
+            pt.priceUsd > 0.0 &&
+            abs(pt.priceUsd - scaledHist.last().priceUsd) / scaledHist.last().priceUsd < 0.12
         }
-        acc
-      }
+        .sortedBy { it.timestampMs }
+        .fold(mutableListOf<PricePoint>()) { acc, pt ->
+          val prev = acc.lastOrNull()
+          if (prev == null || (pt.timestampMs - prev.timestampMs) >= 45_000L || abs(pt.priceUsd - prev.priceUsd) >= localTickThresh) {
+            acc.add(PricePoint(MarketTimeUtils.roundTo(pt.priceUsd, decimals), pt.timestampMs))
+          }
+          acc
+        }
+    } else emptyList()
 
     val combined = (scaledHist + newerLocalPoints).toMutableList()
-    if (spotRef != null && nowMs > (combined.lastOrNull()?.timestampMs ?: 0L) + 45_000L) {
+    if (spotRef != null && isMarketOpenNow && nowMs > (combined.lastOrNull()?.timestampMs ?: 0L) + 45_000L) {
       val lastCombined = combined.last()
       val diffPct = abs(spotRef - lastCombined.priceUsd) / lastCombined.priceUsd
-      val isMarketOpen = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
-      if (diffPct < 0.12 && (isMarketOpen || diffPct >= 0.002)) {
+      if (diffPct < 0.12) {
         combined.add(PricePoint(MarketTimeUtils.roundTo(spotRef, decimals), nowMs))
       }
     }
 
     val finalSeries = if (combined.size > 460) combined.takeLast(460) else combined
-    val latestDayKey = finalSeries.lastOrNull()?.let { MarketTimeUtils.getTradingSessionKey(it.timestampMs) }
-    val currentDayKey = MarketTimeUtils.getTradingSessionKey(nowMs)
-    val histIsCurrentSession = !MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen ||
+    val latestDayKey = finalSeries.lastOrNull()?.let { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) }
+    val currentDayKey = MarketTimeUtils.getActiveTradingSessionKey(nowMs)
+    val histIsCurrentSession = !isMarketOpenNow ||
       ms.dayKey.isEmpty() ||
       ms.dayKey == latestDayKey ||
       latestDayKey == currentDayKey
@@ -295,20 +378,22 @@ object GoldSilverMath {
 
     if (latestDayKey != null && histIsCurrentSession) {
       val dayRolledOver = ms.dayKey.isNotEmpty() && ms.dayKey != latestDayKey
-      val dayBars = finalSeries.filter { MarketTimeUtils.getTradingSessionKey(it.timestampMs) == latestDayKey }
-      val priorDayClose = extractPriorDayClose(finalSeries, latestDayKey)
+      val dayBars = finalSeries.filter { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == latestDayKey }
+      val priorDayClose = extractPriorDayClose(finalSeries, latestDayKey) ?: scaledMetaPrevClose
 
       if (dayRolledOver && latestDayKey == currentDayKey) {
         nextDayKey = latestDayKey
-        nextLiveSeries = emptyList()
+        nextLiveSeries = if (ms.dayKey > latestDayKey) ms.series else emptyList()
       } else if (ms.dayKey.isEmpty()) {
         nextDayKey = latestDayKey
       }
 
       if (dayBars.isNotEmpty()) {
-        val dayHigh = dayBars.maxOf { it.priceUsd }
-        val dayLow = dayBars.minOf { it.priceUsd }
-        val dayOpen = dayBars.first().priceUsd
+        val barCloseHigh = dayBars.maxOf { it.priceUsd }
+        val barCloseLow = dayBars.minOf { it.priceUsd }
+        val dayHigh = listOfNotNull(scaledDayHigh, barCloseHigh).maxOrNull() ?: barCloseHigh
+        val dayLow = listOfNotNull(scaledDayLow, barCloseLow).minOrNull() ?: barCloseLow
+        val dayOpen = scaledLatestDayOpen ?: dayBars.first().priceUsd
 
         if (dayRolledOver || ms.dayKey.isEmpty()) {
           nextHigh = dayHigh
@@ -340,7 +425,7 @@ object GoldSilverMath {
           (nextOpen != null && abs(curPrev - nextOpen) < 0.01 && abs(priorDayClose - nextOpen) >= 0.01) ||
           (firstLivePrice != null && abs(curPrev - firstLivePrice) < 0.01 && abs(priorDayClose - firstLivePrice) >= 0.01)
         if (prevWasMissingOrCopiedFromOpen) {
-          nextPrevCloseInput = MarketTimeUtils.formatFixedInput(priorDayClose, 2)
+          nextPrevCloseInput = MarketTimeUtils.formatFixedInput(priorDayClose, decimals)
         }
       }
     }
@@ -388,38 +473,51 @@ object GoldSilverMath {
     val scaledOpen = history.openPriceUsd
       ?.takeIf { it.isFinite() && it > 0.0 }
       ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
-    val scaledPrevClose = history.prevClosePriceUsd
+    val scaledWeeklyHigh = history.weeklyHighUsd
+      ?.takeIf { it.isFinite() && it > 0.0 }
+      ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
+    val scaledWeeklyLow = history.weeklyLowUsd
       ?.takeIf { it.isFinite() && it > 0.0 }
       ?.let { MarketTimeUtils.roundTo(it * scale, decimals) }
 
+    val isMarketOpenNow = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
     val weeklyTickThresh = if (decimals >= 3) 0.0005 else 0.005
     val lastHistMs = scaledHist.last().timestampMs
-    val newerLocalPoints = (ms.weeklySeries + ms.series)
-      .filter { pt ->
-        pt.timestampMs > lastHistMs + 60_000L &&
-          pt.timestampMs <= nowMs + 60_000L &&
-          pt.priceUsd.isFinite() &&
-          pt.priceUsd > 0.0 &&
-          abs(pt.priceUsd - scaledHist.last().priceUsd) / scaledHist.last().priceUsd < 0.12
-      }
-      .sortedBy { it.timestampMs }
-      .fold(mutableListOf<PricePoint>()) { acc, pt ->
-        val prev = acc.lastOrNull()
-        if (prev == null || (pt.timestampMs - prev.timestampMs) >= 60_000L || abs(pt.priceUsd - prev.priceUsd) >= weeklyTickThresh) {
-          acc.add(PricePoint(MarketTimeUtils.roundTo(pt.priceUsd, decimals), pt.timestampMs))
+    val newerLocalPoints = if (isMarketOpenNow) {
+      (ms.weeklySeries + ms.series)
+        .filter { pt ->
+          pt.timestampMs > lastHistMs + 60_000L &&
+            pt.timestampMs <= nowMs + 60_000L &&
+            MarketTimeUtils.getMarketSessionInfo(pt.timestampMs).isOpen &&
+            pt.priceUsd.isFinite() &&
+            pt.priceUsd > 0.0 &&
+            abs(pt.priceUsd - scaledHist.last().priceUsd) / scaledHist.last().priceUsd < 0.12
         }
-        acc
-      }
+        .sortedBy { it.timestampMs }
+        .fold(mutableListOf<PricePoint>()) { acc, pt ->
+          val prev = acc.lastOrNull()
+          if (prev == null || (pt.timestampMs - prev.timestampMs) >= 60_000L || abs(pt.priceUsd - prev.priceUsd) >= weeklyTickThresh) {
+            acc.add(PricePoint(MarketTimeUtils.roundTo(pt.priceUsd, decimals), pt.timestampMs))
+          }
+          acc
+        }
+    } else emptyList()
 
     val combined = (scaledHist + newerLocalPoints).toMutableList()
     if (spotRef != null && nowMs > (combined.lastOrNull()?.timestampMs ?: 0L) + 60_000L) {
       val lastCombined = combined.last()
       val diffPct = abs(spotRef - lastCombined.priceUsd) / lastCombined.priceUsd
-      val isMarketOpen = MarketTimeUtils.getMarketSessionInfo(nowMs).isOpen
-      if (diffPct < 0.12 && (isMarketOpen || diffPct >= 0.002)) {
-        combined.add(PricePoint(MarketTimeUtils.roundTo(spotRef, decimals), nowMs))
+      if (diffPct < 0.12 && (isMarketOpenNow || diffPct >= 0.002)) {
+        val appendTs = if (isMarketOpenNow) nowMs else lastCombined.timestampMs + 1000L
+        combined.add(PricePoint(MarketTimeUtils.roundTo(spotRef, decimals), appendTs))
       }
     }
+
+    val activeWeekKey = combined.lastOrNull()?.let { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) }
+      ?: MarketTimeUtils.getWeeklySessionKey(nowMs)
+    val fullActiveWeekBars = combined.filter { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) == activeWeekKey }
+    val fullPriorWeekBars = combined.filter { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) < activeWeekKey }
+    val weekRolledOver = ms.weekKey.isNotEmpty() && ms.weekKey != activeWeekKey
 
     val finalSeries = if (combined.size > 360) {
       val stride = (combined.size / 300.0).toInt().coerceAtLeast(2)
@@ -431,25 +529,42 @@ object GoldSilverMath {
       combined
     }
 
-    val activeWeekKey = finalSeries.lastOrNull()?.let { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) }
-      ?: MarketTimeUtils.getWeeklySessionKey(nowMs)
-    val activeWeekBars = finalSeries.filter { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) == activeWeekKey }
-    val priorWeekBars = finalSeries.filter { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) < activeWeekKey }
-
-    val resolvedWeeklyOpen = if (priorWeekBars.isNotEmpty() && activeWeekBars.isNotEmpty()) {
-      activeWeekBars.first().priceUsd
+    val resolvedWeeklyOpen = if (fullPriorWeekBars.isNotEmpty() && fullActiveWeekBars.isNotEmpty()) {
+      scaledOpen ?: fullActiveWeekBars.first().priceUsd
     } else {
       scaledOpen ?: finalSeries.firstOrNull()?.priceUsd ?: ms.weeklyOpenOz ?: ms.openOz
     }
 
-    val resolvedWeeklyPrevClose = priorWeekBars.lastOrNull()?.priceUsd
-      ?: scaledPrevClose
-      ?: ms.weeklyPrevCloseOz
+    // Do NOT inject daily meta.previousClose into weeklyPrevCloseOz when prior-week bars are absent.
+    val resolvedWeeklyPrevClose = fullPriorWeekBars.lastOrNull()?.priceUsd
+      ?: if (weekRolledOver) null else ms.weeklyPrevCloseOz
+
+    val activeHigh = fullActiveWeekBars.maxOfOrNull { it.priceUsd } ?: finalSeries.maxOfOrNull { it.priceUsd }
+    val activeLow = fullActiveWeekBars.minOfOrNull { it.priceUsd } ?: finalSeries.minOfOrNull { it.priceUsd }
+    val nextWeeklyPrevCloseInput = if (ms.weeklyPrevCloseAuto && resolvedWeeklyPrevClose != null) {
+      MarketTimeUtils.formatFixedInput(resolvedWeeklyPrevClose, decimals)
+    } else {
+      ms.weeklyPrevCloseOzInput
+    }
+
+    val mergedWeeklyHigh = listOfNotNull(
+      scaledWeeklyHigh,
+      activeHigh,
+      if (weekRolledOver || ms.weekKey.isEmpty()) null else ms.weeklyHighOz,
+    ).maxOrNull()
+    val mergedWeeklyLow = listOfNotNull(
+      scaledWeeklyLow,
+      activeLow,
+      if (weekRolledOver || ms.weekKey.isEmpty()) null else ms.weeklyLowOz,
+    ).minOrNull()
 
     return ms.copy(
       weekKey = activeWeekKey,
       weeklyOpenOz = resolvedWeeklyOpen,
       weeklyPrevCloseOz = resolvedWeeklyPrevClose,
+      weeklyPrevCloseOzInput = nextWeeklyPrevCloseInput,
+      weeklyHighOz = mergedWeeklyHigh,
+      weeklyLowOz = mergedWeeklyLow,
       weeklySeries = finalSeries,
       weeklyHistorySource = history.source,
       weeklyHistorySyncedAtMs = nowMs,
@@ -466,32 +581,55 @@ object GoldSilverMath {
     source: String,
     isFuturesBasis: Boolean,
     minSpanMs: Long = 6L * 3600_000L,
+    highs: List<Double?> = emptyList(),
+    lows: List<Double?> = emptyList(),
+    filterToMarketOpen: Boolean = false,
   ): WeeklyChartHistory? {
-    val points = ArrayList<PricePoint>(timestampsMs.size)
+    data class RawBar(
+      val tsMs: Long,
+      val close: Double,
+      val open: Double,
+      val high: Double,
+      val low: Double,
+    )
+    val bars = ArrayList<RawBar>(timestampsMs.size)
     var lastTs = 0L
-    var firstValidBarOpen: Double? = null
     for (i in timestampsMs.indices) {
       val tsMs = timestampsMs[i]
       if (tsMs <= lastTs) continue
+      if (filterToMarketOpen && !MarketTimeUtils.getMarketSessionInfo(tsMs).isOpen) continue
       val closeVal = closes.getOrNull(i)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
       val openVal = opens.getOrNull(i)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
-      val chosen = closeVal ?: openVal ?: continue
-      if (points.isEmpty()) {
-        firstValidBarOpen = openVal ?: chosen
-      }
-      points.add(PricePoint(priceUsd = chosen, timestampMs = tsMs))
+      val chosenClose = closeVal ?: openVal ?: continue
+      val chosenOpen = openVal ?: chosenClose
+      val highVal = highs.getOrNull(i)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
+        ?: max(chosenOpen, chosenClose)
+      val lowVal = lows.getOrNull(i)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
+        ?: min(chosenOpen, chosenClose)
+      bars.add(RawBar(tsMs, chosenClose, chosenOpen, max(highVal, max(chosenOpen, chosenClose)), min(lowVal, min(chosenOpen, chosenClose))))
       lastTs = tsMs
     }
-    if (points.size < 6) return null
-    val spanMs = points.last().timestampMs - points.first().timestampMs
+    if (bars.size < 6) return null
+    val spanMs = bars.last().tsMs - bars.first().tsMs
     if (spanMs < minSpanMs) return null
+
+    val points = bars.map { PricePoint(priceUsd = it.close, timestampMs = it.tsMs) }
+    val latestDayKey = MarketTimeUtils.getActiveTradingSessionKey(bars.last().tsMs)
+    val latestWeekKey = MarketTimeUtils.getWeeklySessionKey(bars.last().tsMs)
+    val dayBars = bars.filter { MarketTimeUtils.getActiveTradingSessionKey(it.tsMs) == latestDayKey }
+    val weekBars = bars.filter { MarketTimeUtils.getWeeklySessionKey(it.tsMs) == latestWeekKey }
 
     val validPrevClose = metaPrevClose?.takeIf { it.isFinite() && it in minPrice..maxPrice }
 
     return WeeklyChartHistory(
       points = points,
-      openPriceUsd = firstValidBarOpen ?: points.first().priceUsd,
+      openPriceUsd = weekBars.firstOrNull()?.open ?: bars.first().open,
       prevClosePriceUsd = validPrevClose,
+      latestDayOpenUsd = dayBars.firstOrNull()?.open,
+      dayHighUsd = dayBars.maxOfOrNull { it.high },
+      dayLowUsd = dayBars.minOfOrNull { it.low },
+      weeklyHighUsd = weekBars.maxOfOrNull { it.high },
+      weeklyLowUsd = weekBars.minOfOrNull { it.low },
       source = source,
       isFuturesBasis = isFuturesBasis,
     )
@@ -553,8 +691,8 @@ object GoldSilverMath {
             if (recent.size >= 2) recent else combined.takeLast(48)
           }
           else -> {
-            val targetDayKey = MarketTimeUtils.getTradingSessionKey(anchorEndMs)
-            val dayPts = combined.filter { MarketTimeUtils.getTradingSessionKey(it.timestampMs) == targetDayKey }
+            val targetDayKey = MarketTimeUtils.getActiveTradingSessionKey(anchorEndMs)
+            val dayPts = combined.filter { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == targetDayKey }
             if (dayPts.size >= 6) {
               dayPts
             } else {
@@ -566,7 +704,16 @@ object GoldSilverMath {
       }
       ChartTimeframe.WEEK -> {
         val base = if (weeklySeries.isNotEmpty()) weeklySeries else liveSeries
-        withLiveTip(base, allowClosedGapTip = false)
+        val tipped = withLiveTip(base, allowClosedGapTip = false)
+        val anchorEndMs = tipped.lastOrNull()?.timestampMs ?: nowMs
+        val latestWk = MarketTimeUtils.getWeeklySessionKey(anchorEndMs)
+        val activeWeekPts = tipped.filter { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) == latestWk }
+        if (activeWeekPts.size >= 6) {
+          activeWeekPts
+        } else {
+          val rolling7d = tipped.filter { it.timestampMs >= anchorEndMs - 7L * 86_400_000L }
+          if (rolling7d.size >= 2) rolling7d else tipped
+        }
       }
     }
 
@@ -601,7 +748,7 @@ object GoldSilverMath {
     val cleanWeeklyOpen = weeklyOpenPrice?.takeIf { it.isFinite() && it > 0.0 }
     val cleanWeeklyPrevClose = weeklyPrevClosePrice?.takeIf { it.isFinite() && it > 0.0 }
 
-    val targetDayKey = filteredPoints.lastOrNull()?.let { MarketTimeUtils.getTradingSessionKey(it.timestampMs) }
+    val targetDayKey = filteredPoints.lastOrNull()?.let { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) }
     val priorDayClose = extractPriorDayClose(intradaySeries, targetDayKey)
     val resolvedDailyPrevClose = when {
       !prevCloseAuto && cleanPrevClose != null -> cleanPrevClose
@@ -650,10 +797,10 @@ object GoldSilverMath {
       }
       ChartTimeframe.DAY -> {
         val targetDayFirst = targetDayKey?.let { dk ->
-          filteredPoints.firstOrNull { MarketTimeUtils.getTradingSessionKey(it.timestampMs) == dk }?.priceUsd
+          filteredPoints.firstOrNull { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == dk }?.priceUsd
         }
         val firstIsTargetDay = targetDayKey != null &&
-          filteredPoints.firstOrNull()?.let { MarketTimeUtils.getTradingSessionKey(it.timestampMs) == targetDayKey } == true
+          filteredPoints.firstOrNull()?.let { MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == targetDayKey } == true
         val dayOpen = when {
           intradaySeries.isNotEmpty() && firstIsTargetDay && targetDayFirst != null -> targetDayFirst
           cleanOpen != null -> cleanOpen
@@ -703,10 +850,42 @@ object GoldSilverMath {
     if (curDayKey != null) {
       ms.intradaySeries.firstOrNull {
         it.priceUsd.isFinite() && it.priceUsd > 0.0 &&
-          MarketTimeUtils.getTradingSessionKey(it.timestampMs) == curDayKey
+          MarketTimeUtils.getActiveTradingSessionKey(it.timestampMs) == curDayKey
       }?.priceUsd?.let { return it }
     }
     return MarketTimeUtils.parsePositive(ms.ozInput)
+  }
+
+  fun effectiveWeeklyOpenOz(ms: MetalState): Double? {
+    ms.weeklyOpenOz?.takeIf { it.isFinite() && it > 0.0 }?.let { return it }
+    val wk = ms.weekKey.ifBlank {
+      ms.weeklySeries.lastOrNull()?.let { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) }
+    }
+    if (!wk.isNullOrBlank()) {
+      ms.weeklySeries.firstOrNull {
+        it.priceUsd.isFinite() && it.priceUsd > 0.0 &&
+          MarketTimeUtils.getWeeklySessionKey(it.timestampMs) == wk
+      }?.priceUsd?.let { return it }
+    }
+    return ms.weeklySeries.firstOrNull { it.priceUsd.isFinite() && it.priceUsd > 0.0 }?.priceUsd
+      ?: effectiveOpenOz(ms)
+  }
+
+  fun effectiveWeeklyPrevCloseOz(ms: MetalState): Double? {
+    val parsedManual = MarketTimeUtils.parsePositive(ms.weeklyPrevCloseOzInput)
+    if (!ms.weeklyPrevCloseAuto && parsedManual != null) return parsedManual
+    val wk = ms.weekKey.ifBlank {
+      ms.weeklySeries.lastOrNull()?.let { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) }
+    }
+    val priorFromSeries = if (!wk.isNullOrBlank()) {
+      ms.weeklySeries.lastOrNull {
+        it.priceUsd.isFinite() && it.priceUsd > 0.0 &&
+          MarketTimeUtils.getWeeklySessionKey(it.timestampMs) < wk
+      }?.priceUsd
+    } else null
+    return priorFromSeries
+      ?: ms.weeklyPrevCloseOz?.takeIf { it.isFinite() && it > 0.0 }
+      ?: parsedManual
   }
 
   private fun hasSubCentFraction(price: Double): Boolean =
@@ -720,13 +899,13 @@ object GoldSilverMath {
     val curOz = MarketTimeUtils.parsePositive(ms.ozInput)
     val openOz = effectiveOpenOz(ms)
     val prevCloseOz = effectivePrevCloseOz(ms)
+    val weeklyOpenOz = effectiveWeeklyOpenOz(ms)
+    val weeklyPrevCloseOz = effectiveWeeklyPrevCloseOz(ms)
     val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
 
-    val anySubCent = metal == MetalType.SILVER && (
-      (curOz != null && hasSubCentFraction(curOz)) ||
-        (openOz != null && hasSubCentFraction(openOz)) ||
-        (prevCloseOz != null && hasSubCentFraction(prevCloseOz))
-      )
+    val anySubCent = metal == MetalType.SILVER && listOfNotNull(
+      curOz, openOz, prevCloseOz, weeklyOpenOz, weeklyPrevCloseOz
+    ).any { hasSubCentFraction(it) }
     val priceDec = if (anySubCent) 3 else 2
 
     val curUsdText = if (curOz != null) "$${MarketTimeUtils.formatNumber(curOz, priceDec)}" else "—"
@@ -734,14 +913,15 @@ object GoldSilverMath {
       "${MarketTimeUtils.formatNumber(curOz * validFx, 0)} د.ع"
     } else ""
 
-    fun buildComparisonSide(refOz: Double?): OunceComparisonSideUi {
-      val refUsdText = if (refOz != null) "$${MarketTimeUtils.formatNumber(refOz, priceDec)}" else "—"
-      val refIqdText = if (refOz != null && validFx != null) {
-        "${MarketTimeUtils.formatNumber(refOz * validFx, 0)} د.ع"
-      } else ""
+    fun formatUsd(v: Double?): String = if (v != null) "$${MarketTimeUtils.formatNumber(v, priceDec)}" else "—"
+    fun formatIqd(v: Double?): String = if (v != null && validFx != null) "${MarketTimeUtils.formatNumber(v * validFx, 0)} د.ع" else ""
 
-      if (curOz != null && refOz != null && refOz > 0.0) {
-        val diffUsd = MarketTimeUtils.roundTo(curOz - refOz, 6)
+    fun buildComparisonSide(targetOz: Double?, refOz: Double?): OunceComparisonSideUi {
+      val refUsdText = formatUsd(refOz)
+      val refIqdText = formatIqd(refOz)
+
+      if (targetOz != null && refOz != null && refOz > 0.0) {
+        val diffUsd = MarketTimeUtils.roundTo(targetOz - refOz, 6)
         val diffPct = (diffUsd / refOz) * 100.0
         val thresh = metal.deltaThreshold
         val trendSign = when {
@@ -780,11 +960,28 @@ object GoldSilverMath {
       )
     }
 
+    val wHigh = listOfNotNull(ms.weeklyHighOz, curOz).maxOrNull()
+    val wLow = listOfNotNull(ms.weeklyLowOz, curOz).minOrNull()
+
     return OuncePerformanceUi(
       curUsdText = curUsdText,
       curIqdText = curIqdText,
-      vsOpen = buildComparisonSide(openOz),
-      vsPrevClose = buildComparisonSide(prevCloseOz),
+      dailyOpenUsdText = formatUsd(openOz),
+      dailyOpenIqdText = formatIqd(openOz),
+      dailyCloseUsdText = formatUsd(prevCloseOz),
+      dailyCloseIqdText = formatIqd(prevCloseOz),
+      dailyOpenVsClose = buildComparisonSide(openOz, prevCloseOz),
+      vsOpen = buildComparisonSide(curOz, openOz),
+      vsPrevClose = buildComparisonSide(curOz, prevCloseOz),
+      weeklyOpenUsdText = formatUsd(weeklyOpenOz),
+      weeklyOpenIqdText = formatIqd(weeklyOpenOz),
+      weeklyCloseUsdText = formatUsd(weeklyPrevCloseOz),
+      weeklyCloseIqdText = formatIqd(weeklyPrevCloseOz),
+      weeklyOpenVsClose = buildComparisonSide(weeklyOpenOz, weeklyPrevCloseOz),
+      vsWeeklyOpen = buildComparisonSide(curOz, weeklyOpenOz),
+      vsWeeklyPrevClose = buildComparisonSide(curOz, weeklyPrevCloseOz),
+      weeklyHighUsdText = formatUsd(wHigh),
+      weeklyLowUsdText = formatUsd(wLow),
     )
   }
 
@@ -912,6 +1109,92 @@ object GoldSilverMath {
     )
   }
 
+  fun computePopularKarats(
+    metal: MetalType,
+    ms: MetalState,
+    fxRate: Double?,
+  ): List<PopularKaratUi> {
+    val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
+    val curOz = MarketTimeUtils.parsePositive(ms.ozInput)
+    val prevOz = effectivePrevCloseOz(ms)
+    val gramBaseUsd = curOz?.div(TROY_OUNCE_GRAMS)
+    val prevGramBaseUsd = prevOz?.div(TROY_OUNCE_GRAMS)
+    val dec = metal.decimals
+    val thresh = metal.deltaThreshold
+
+    val featuredSpecs: List<Triple<String, String, Boolean>> = if (metal == MetalType.GOLD) {
+      listOf(
+        Triple("21", "الأكثر شعبية وتداولاً", true),
+        Triple("24", "الذهب الخالص (سبائك)", true),
+        Triple("22", "عيار 22 الخليجي", false),
+        Triple("18", "مجوهرات عيار 18", false),
+      )
+    } else {
+      listOf(
+        Triple("999", "فضة خالصة (سبائك)", true),
+        Triple("925", "إسترليني (الأكثر شعبية)", true),
+        Triple("999.9", "فائقة النقاء 999.9", false),
+        Triple("900", "مسكوكات وعملات", false),
+      )
+    }
+
+    return featuredSpecs.mapNotNull { (valKey, subtitle, flagship) ->
+      val grade = metal.grades.find { it.value == valKey } ?: return@mapNotNull null
+      val usdPerG = gramBaseUsd?.times(grade.purity)
+      val iqdPerG = if (usdPerG != null && validFx != null) usdPerG * validFx else null
+
+      var deltaText: String? = null
+      var deltaSign = 0
+      if (usdPerG != null && prevGramBaseUsd != null && prevGramBaseUsd > 0.0) {
+        val prevPerG = prevGramBaseUsd * grade.purity
+        val dUsd = usdPerG - prevPerG
+        deltaSign = when {
+          dUsd > thresh -> 1
+          dUsd < -thresh -> -1
+          else -> 0
+        }
+        val sign = if (deltaSign > 0) "+" else if (deltaSign < 0) "-" else ""
+        val arrow = if (deltaSign > 0) "▲ " else if (deltaSign < 0) "▼ " else ""
+        val pct = (dUsd / prevPerG) * 100.0
+        deltaText = "$arrow$sign$${MarketTimeUtils.formatNumber(abs(dUsd), dec)} ($sign${MarketTimeUtils.formatNumber(abs(pct), 2)}%)"
+      }
+
+      var benchLabel: String? = null
+      var benchUsd: String? = null
+      var benchIqd: String? = null
+      if (metal == MetalType.GOLD && grade.value == "21") {
+        benchLabel = "المثقال (5 غ)"
+        benchUsd = usdPerG?.let { "$${MarketTimeUtils.formatNumber(it * 5.0, 2)}" } ?: "—"
+        benchIqd = iqdPerG?.let { "${MarketTimeUtils.formatNumber(it * 5.0, 0)} د.ع" } ?: ""
+      } else if (metal == MetalType.GOLD && grade.value == "24") {
+        benchLabel = "أونصة (31.1 غ)"
+        benchUsd = curOz?.let { "$${MarketTimeUtils.formatNumber(it, 2)}" } ?: "—"
+        benchIqd = if (curOz != null && validFx != null) "${MarketTimeUtils.formatNumber(curOz * validFx, 0)} د.ع" else ""
+      } else if (metal == MetalType.SILVER && grade.value == "999") {
+        benchLabel = "100 غرام"
+        benchUsd = usdPerG?.let { "$${MarketTimeUtils.formatNumber(it * 100.0, 2)}" } ?: "—"
+        benchIqd = iqdPerG?.let { "${MarketTimeUtils.formatNumber(it * 100.0, 0)} د.ع" } ?: ""
+      } else if (metal == MetalType.SILVER && grade.value == "925") {
+        benchLabel = "10 غرام"
+        benchUsd = usdPerG?.let { "$${MarketTimeUtils.formatNumber(it * 10.0, 2)}" } ?: "—"
+        benchIqd = iqdPerG?.let { "${MarketTimeUtils.formatNumber(it * 10.0, 0)} د.ع" } ?: ""
+      }
+
+      PopularKaratUi(
+        grade = grade,
+        subtitle = subtitle,
+        usdPerGramText = if (usdPerG != null) "$${MarketTimeUtils.formatNumber(usdPerG, dec)}" else "—",
+        iqdPerGramText = if (iqdPerG != null) "${MarketTimeUtils.formatNumber(iqdPerG, 0)} د.ع" else "",
+        deltaText = deltaText,
+        deltaSign = deltaSign,
+        benchmarkLabel = benchLabel,
+        benchmarkUsdText = benchUsd,
+        benchmarkIqdText = benchIqd,
+        isFlagship = flagship,
+      )
+    }
+  }
+
   fun computePiece(metal: MetalType, ms: MetalState, fxRate: Double?): PieceBreakdownUi {
     val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 }
     val oz = MarketTimeUtils.parsePositive(ms.ozInput)
@@ -928,10 +1211,10 @@ object GoldSilverMath {
     } else null
 
     val mkVal = MarketTimeUtils.parseNonNegative(ms.makingFeeInput)
-    val taxPct = MarketTimeUtils.parseNonNegative(ms.taxInput)
+    val spVal = MarketTimeUtils.parseNonNegative(ms.spreadInput)
 
     val hasMkInput = mkVal != null && mkVal > 0.0 && weightInGrams != null
-    val hasTaxInput = taxPct != null && taxPct > 0.0 && metalUsd != null
+    val hasSpreadInput = spVal != null && spVal > 0.0 && weightInGrams != null
 
     var mkTotUsd: Double? = 0.0
     var mkTotIqd: Double? = 0.0
@@ -954,34 +1237,79 @@ object GoldSilverMath {
     }
 
     val subUsd = if (metalUsd != null && mkTotUsd != null) (metalUsd + mkTotUsd).takeIf { it.isFinite() } else null
-    val hasValidTax = hasTaxInput && subUsd != null
-    val taxUsd = if (subUsd != null && hasValidTax) (subUsd * (taxPct / 100.0)).takeIf { it.isFinite() } ?: 0.0 else 0.0
-    val totUsd = subUsd?.let { (it + taxUsd).takeIf { v -> v.isFinite() } }
-
     val metalIqd = if (validFx != null && metalUsd != null) (metalUsd * validFx).takeIf { it.isFinite() } else null
     val subIqd = if (metalIqd != null) (metalIqd + (mkTotIqd ?: 0.0)).takeIf { it.isFinite() } else null
-    val taxIqd = if (subIqd != null && hasValidTax) (subIqd * (taxPct / 100.0)).takeIf { it.isFinite() } ?: 0.0 else 0.0
-    val totIqd = subIqd?.let { (it + taxIqd).takeIf { v -> v.isFinite() } }
 
-    val totalLabel = when {
-      hasMkInput && hasTaxInput -> "السعر الإجمالي (شامل المصنعية والضريبة)"
-      hasMkInput -> "السعر الإجمالي (شامل المصنعية / الصياغة)"
-      hasTaxInput -> "السعر الإجمالي (شامل الضريبة)"
-      metalUsd != null -> "السعر الإجمالي (${metal.arabicName} خام)"
-      else -> "السعر الإجمالي"
+    var spTotUsd: Double? = 0.0
+    var spTotIqd: Double? = 0.0
+    var spMissingFx = false
+    if (hasSpreadInput) {
+      if (ms.spreadMode == SpreadMode.PERCENT) {
+        if (subUsd != null) {
+          spTotUsd = (subUsd * (spVal / 100.0)).takeIf { it.isFinite() }
+          spTotIqd = if (validFx != null && spTotUsd != null) spTotUsd * validFx else null
+        }
+      } else {
+        val rawSpTotal = if (ms.spreadScope == MakingType.PER_GRAM) spVal * weightInGrams else spVal
+        if (ms.spreadCurrency == MakingCurrency.USD) {
+          spTotUsd = rawSpTotal
+          spTotIqd = validFx?.let { rawSpTotal * it }
+        } else {
+          spTotIqd = rawSpTotal
+          if (validFx != null) {
+            spTotUsd = rawSpTotal / validFx
+          } else {
+            spTotUsd = null
+            spMissingFx = true
+          }
+        }
+      }
+    }
+
+    val totUsd = if (subUsd != null && spTotUsd != null) (subUsd + spTotUsd).takeIf { it.isFinite() } else null
+    val totIqd = if (subIqd != null && !spMissingFx) (subIqd + (spTotIqd ?: 0.0)).takeIf { it.isFinite() } else null
+
+    // Bid (Sell-back / Buyback raw metal value minus spread)
+    val bidUsd = if (metalUsd != null && spTotUsd != null) max(0.0, metalUsd - spTotUsd).takeIf { it.isFinite() } else null
+    val bidIqd = if (bidUsd != null && validFx != null) (bidUsd * validFx).takeIf { it.isFinite() } else null
+
+    val anyMissingFx = mkMissingFx || spMissingFx
+    val totalLabel = buildList {
+      if (hasMkInput) add("المصنعية")
+      if (hasSpreadInput) add("السبريد")
+    }.let { extras ->
+      when {
+        extras.isNotEmpty() -> "السعر الإجمالي (شامل ${extras.joinToString(" و")})"
+        metalUsd != null -> "السعر الإجمالي (${metal.arabicName} خام)"
+        else -> "السعر الإجمالي"
+      }
     }
 
     val totalIqdText = when {
       validFx != null && totIqd != null -> "${MarketTimeUtils.formatNumber(totIqd, 0)} دينار عراقي"
       mkMissingFx -> "أدخل سعر الصرف لتحويل مصنعية الدينار إلى دولار"
+      spMissingFx -> "أدخل سعر الصرف لتحويل سبريد الدينار إلى دولار"
       else -> ""
     }
 
-    val eqGramsText = if (weightInGrams != null && ms.weightUnit != com.example.model.WeightUnit.GRAM) {
+    val eqGramsText = if (weightInGrams != null && ms.weightUnit != WeightUnit.GRAM) {
       "${MarketTimeUtils.formatNumber(weightInGrams, 3)} غ"
     } else null
 
-    val pureGramsText = weightInGrams?.let { "${MarketTimeUtils.formatNumber(it * purity, 3)} غ" }
+    val pureGrams = weightInGrams?.times(purity)
+    val pureGramsText = pureGrams?.let { "${MarketTimeUtils.formatNumber(it, 3)} غ" }
+    val fineOzText = pureGrams?.let { "${MarketTimeUtils.formatNumber(it / TROY_OUNCE_GRAMS, 4)} أونصة خالصة" }
+    val mithqalEqText = weightInGrams?.let { "${MarketTimeUtils.formatNumber(it / 5.0, 2)} مثقال" }
+
+    val unitEquivalents = if (weightInGrams != null && weightInGrams > 0.0) {
+      listOf(
+        UnitEquivalentUi(WeightUnit.GRAM, "غرام", MarketTimeUtils.formatCleanDecimal(weightInGrams, 3)),
+        UnitEquivalentUi(WeightUnit.MITHQAL, "مثقال", MarketTimeUtils.formatCleanDecimal(weightInGrams / WeightUnit.MITHQAL.factorGrams, 3)),
+        UnitEquivalentUi(WeightUnit.TROY_OZ, "أونصة", MarketTimeUtils.formatCleanDecimal(weightInGrams / WeightUnit.TROY_OZ.factorGrams, 4)),
+        UnitEquivalentUi(WeightUnit.TOLA, "تولة", MarketTimeUtils.formatCleanDecimal(weightInGrams / WeightUnit.TOLA.factorGrams, 3)),
+        UnitEquivalentUi(WeightUnit.KILOGRAM, "كغم", MarketTimeUtils.formatCleanDecimal(weightInGrams / WeightUnit.KILOGRAM.factorGrams, 4)),
+      )
+    } else emptyList()
 
     val makingDetailText = if (hasMkInput) {
       if (mkTotUsd != null) {
@@ -992,15 +1320,26 @@ object GoldSilverMath {
       } else null
     } else null
 
-    val taxDetailLabel = if (hasValidTax) "الضريبة (${MarketTimeUtils.formatNumber(taxPct, 1)}%):" else null
-    val taxDetailText = if (hasValidTax) {
-      val iqdPart = if (validFx != null && taxIqd > 0.0) " (${MarketTimeUtils.formatNumber(taxIqd, 0)} د.ع)" else ""
-      "$${MarketTimeUtils.formatNumber(taxUsd, 2)}$iqdPart"
+    val spreadDetailLabel = if (hasSpreadInput) {
+      if (ms.spreadMode == SpreadMode.PERCENT) {
+        "السبريد / الهامش (${MarketTimeUtils.formatNumber(spVal, 2)}%):"
+      } else {
+        "السبريد / الهامش (${ms.spreadScope.label}):"
+      }
+    } else null
+
+    val spreadDetailText = if (hasSpreadInput) {
+      if (spTotUsd != null) {
+        val iqdPart = if (validFx != null && spTotIqd != null) " (${MarketTimeUtils.formatNumber(spTotIqd, 0)} د.ع)" else ""
+        "$${MarketTimeUtils.formatNumber(spTotUsd, 2)}$iqdPart"
+      } else if (spTotIqd != null) {
+        "${MarketTimeUtils.formatNumber(spTotIqd, 0)} د.ع"
+      } else null
     } else null
 
     val summary = if (metalUsd != null && totUsd != null && rawW != null && weightInGrams != null) {
       val gradeTxt = if (metal == MetalType.GOLD) "عيار ${grade.label}" else "نقاوة ${grade.label}"
-      val wtTxt = if (ms.weightUnit == com.example.model.WeightUnit.GRAM) {
+      val wtTxt = if (ms.weightUnit == WeightUnit.GRAM) {
         "${MarketTimeUtils.formatNumber(rawW, 2)} غ"
       } else {
         "${MarketTimeUtils.formatNumber(rawW, 2)} ${ms.weightUnit.shortLabel} (${MarketTimeUtils.formatNumber(weightInGrams, 2)} غ)"
@@ -1011,10 +1350,13 @@ object GoldSilverMath {
         if (hasMkInput && mkTotUsd != null) {
           add("• المصنعية: $${MarketTimeUtils.formatNumber(mkTotUsd, 2)}${if (validFx != null && mkTotIqd != null) " (${MarketTimeUtils.formatNumber(mkTotIqd, 0)} د.ع)" else ""}")
         }
-        if (hasValidTax) {
-          add("• الضريبة (${MarketTimeUtils.formatNumber(taxPct, 1)}%): $${MarketTimeUtils.formatNumber(taxUsd, 2)}${if (validFx != null) " (${MarketTimeUtils.formatNumber(taxIqd, 0)} د.ع)" else ""}")
+        if (hasSpreadInput && spTotUsd != null) {
+          add("• السبريد (هامش السعر): $${MarketTimeUtils.formatNumber(spTotUsd, 2)}${if (validFx != null && spTotIqd != null) " (${MarketTimeUtils.formatNumber(spTotIqd, 0)} د.ع)" else ""}")
         }
-        add("• الإجمالي النهائي: $${MarketTimeUtils.formatNumber(totUsd, 2)}${if (totIqd != null) " (${MarketTimeUtils.formatNumber(totIqd, 0)} د.ع)" else ""}")
+        add("• سعر الشراء (Ask / الإجمالي): $${MarketTimeUtils.formatNumber(totUsd, 2)}${if (totIqd != null) " (${MarketTimeUtils.formatNumber(totIqd, 0)} د.ع)" else ""}")
+        if (hasSpreadInput && bidUsd != null) {
+          add("• سعر الاسترداد / البيع (Bid): $${MarketTimeUtils.formatNumber(bidUsd, 2)}${if (bidIqd != null) " (${MarketTimeUtils.formatNumber(bidIqd, 0)} د.ع)" else ""}")
+        }
       }.joinToString("\n")
     } else ""
 
@@ -1032,18 +1374,31 @@ object GoldSilverMath {
         else -> "—"
       },
       postIqdText = if (subIqd != null && !mkMissingFx) "${MarketTimeUtils.formatNumber(subIqd, 0)} د.ع" else "",
+      askWithSpreadUsdText = when {
+        totUsd != null -> "$${MarketTimeUtils.formatNumber(totUsd, 2)}"
+        anyMissingFx -> "بحاجة لسعر الصرف"
+        else -> "—"
+      },
+      askWithSpreadIqdText = if (totIqd != null && !anyMissingFx) "${MarketTimeUtils.formatNumber(totIqd, 0)} د.ع" else "",
+      bidTotalUsdText = if (bidUsd != null) "$${MarketTimeUtils.formatNumber(bidUsd, 2)}" else "—",
+      bidTotalIqdText = if (bidIqd != null) "${MarketTimeUtils.formatNumber(bidIqd, 0)} د.ع" else "",
+      spreadDetailLabel = spreadDetailLabel,
+      spreadDetailText = spreadDetailText,
+      spreadAmountUsd = spTotUsd ?: 0.0,
+      hasSpread = hasSpreadInput,
       totalLabel = totalLabel,
       totalUsdText = if (totUsd != null) MarketTimeUtils.formatNumber(totUsd, 2) else "—",
       totalIqdText = totalIqdText,
       equivalentGramsText = eqGramsText,
       pureGramsLabel = if (pureGramsText != null) metal.pureLabel else null,
       pureGramsText = pureGramsText,
+      fineOzText = fineOzText,
+      mithqalEqText = mithqalEqText,
       makingDetailText = makingDetailText,
-      taxDetailLabel = taxDetailLabel,
-      taxDetailText = taxDetailText,
       gradeLabelShort = gradeLabelShort,
       weightSummaryShort = weightSummaryShort,
       invoiceSummary = summary,
+      unitEquivalents = unitEquivalents,
     )
   }
 
@@ -1057,8 +1412,10 @@ object GoldSilverMath {
     val budget = MarketTimeUtils.parsePositive(ms.budgetInput) ?: return com.example.model.ReverseBudgetResult()
 
     val mkVal = MarketTimeUtils.parseNonNegative(ms.makingFeeInput) ?: 0.0
+    val spVal = MarketTimeUtils.parseNonNegative(ms.spreadInput) ?: 0.0
     val needsFxForMaking = mkVal > 0.0 && ms.makingCurrency == MakingCurrency.IQD
-    if ((ms.budgetCurrency == MakingCurrency.IQD || needsFxForMaking) && validFx == null) {
+    val needsFxForSpread = spVal > 0.0 && ms.spreadMode == SpreadMode.AMOUNT && ms.spreadCurrency == MakingCurrency.IQD
+    if ((ms.budgetCurrency == MakingCurrency.IQD || needsFxForMaking || needsFxForSpread) && validFx == null) {
       return com.example.model.ReverseBudgetResult(needsFxWarning = true)
     }
 
@@ -1068,7 +1425,7 @@ object GoldSilverMath {
       ?: metal.grades.first()
 
     val rawUsdPerGram = (oz / TROY_OUNCE_GRAMS) * grade.purity
-    val taxMultiplier = 1.0 + ((MarketTimeUtils.parseNonNegative(ms.taxInput) ?: 0.0) / 100.0)
+    val spreadPctMultiplier = if (spVal > 0.0 && ms.spreadMode == SpreadMode.PERCENT) 1.0 + (spVal / 100.0) else 1.0
 
     val mkPerGramUsd = if (mkVal > 0.0 && ms.makingType == MakingType.PER_GRAM) {
       if (ms.makingCurrency == MakingCurrency.USD) mkVal else (validFx?.let { mkVal / it } ?: 0.0)
@@ -1078,9 +1435,18 @@ object GoldSilverMath {
       if (ms.makingCurrency == MakingCurrency.USD) mkVal else (validFx?.let { mkVal / it } ?: 0.0)
     } else 0.0
 
-    val netBeforeTaxUsd = (budgetUsd / taxMultiplier) - mkFixedUsd
-    val effectiveUsdPerGram = rawUsdPerGram + mkPerGramUsd
-    val grams = if (netBeforeTaxUsd > 0.0 && effectiveUsdPerGram > 0.0) netBeforeTaxUsd / effectiveUsdPerGram else 0.0
+    val spPerGramUsd = if (spVal > 0.0 && ms.spreadMode == SpreadMode.AMOUNT && ms.spreadScope == MakingType.PER_GRAM) {
+      if (ms.spreadCurrency == MakingCurrency.USD) spVal else (validFx?.let { spVal / it } ?: 0.0)
+    } else 0.0
+
+    val spFixedUsd = if (spVal > 0.0 && ms.spreadMode == SpreadMode.AMOUNT && ms.spreadScope == MakingType.TOTAL) {
+      if (ms.spreadCurrency == MakingCurrency.USD) spVal else (validFx?.let { spVal / it } ?: 0.0)
+    } else 0.0
+
+    val netBeforeSpreadUsd = (budgetUsd - spFixedUsd) / spreadPctMultiplier
+    val netAfterFixedUsd = netBeforeSpreadUsd - mkFixedUsd
+    val effectiveUsdPerGram = rawUsdPerGram + mkPerGramUsd + (spPerGramUsd / spreadPctMultiplier)
+    val grams = if (netAfterFixedUsd > 0.0 && effectiveUsdPerGram > 0.0) netAfterFixedUsd / effectiveUsdPerGram else 0.0
     val mithqals = grams / 5.0
     val ounces = grams / TROY_OUNCE_GRAMS
     val isValidResult = grams.isFinite() && grams > 0.0 && mithqals.isFinite() && ounces.isFinite()
@@ -1096,7 +1462,7 @@ object GoldSilverMath {
       mithqalText = "${MarketTimeUtils.formatNumber(mithqals, 2)} مثقال",
       ouncesText = "${MarketTimeUtils.formatNumber(ounces, 3)} أونصة",
       budgetUsdEquivalentText = budgetEqText,
-      isBelowFixedMakingFee = budgetUsd > 0.0 && mkFixedUsd > 0.0 && netBeforeTaxUsd <= 0.0,
+      isBelowFixedMakingFee = budgetUsd > 0.0 && (mkFixedUsd > 0.0 || spFixedUsd > 0.0) && netAfterFixedUsd <= 0.0,
     )
   }
 }

@@ -22,7 +22,7 @@ enum class MetalType(
     arabicName = "الذهب",
     ozLabel = "سعر أونصة الذهب بالدولار",
     tableTitle = "سعر الغرام لكل عيار",
-    tableHint = "العيارات الأكثر تداولاً مظلّلة مع الفارق مقابل الإغلاق السابق.",
+    tableHint = "عيارات الذهب المعتمدة (24، 22، 21، 18، 9) مع الفارق مقابل الإغلاق السابق.",
     gradeColumnLabel = "العيار",
     pieceTitle = "قيمة قطعة ذهب",
     gradeLabel = "العيار",
@@ -37,7 +37,7 @@ enum class MetalType(
     arabicName = "الفضة",
     ozLabel = "سعر أونصة الفضة بالدولار",
     tableTitle = "سعر الغرام حسب النقاوة",
-    tableHint = "أشهر عيارات الفضة الاستثمارية والمشغولات مع الفارق مقابل الإغلاق السابق.",
+    tableHint = "عيارات الفضة الخمسة المعتمدة (999.9، 999، 925، 900، 800) مع الفارق مقابل الإغلاق السابق.",
     gradeColumnLabel = "النقاوة",
     pieceTitle = "قيمة قطعة / سبيكة فضة",
     gradeLabel = "درجة النقاوة",
@@ -50,7 +50,7 @@ enum class MetalType(
 
   val grades: List<GradeSpec> by lazy {
     when (this) {
-      GOLD -> (24 downTo 1).map { k ->
+      GOLD -> listOf(24, 22, 21, 18, 9).map { k ->
         val pct = (k.toDouble() / 24.0) * 100.0
         val pctStr = String.format(java.util.Locale.US, "%.1f", pct)
         GradeSpec(
@@ -59,17 +59,15 @@ enum class MetalType(
           shortOpt = "عيار $k",
           optionLabel = "عيار $k ($pctStr%)",
           purity = k.toDouble() / 24.0,
-          isHot = k in listOf(24, 22, 21, 18, 14),
+          isHot = k in listOf(24, 22, 21, 18),
         )
       }
       SILVER -> listOf(
-        GradeSpec("999.9", "999.9", "نقاوة 999.9", "999.9 — سبائك فائقة النقاء", 0.9999, false),
+        GradeSpec("999.9", "999.9", "نقاوة 999.9", "999.9 — سبائك سويسرية فائقة النقاء", 0.9999, true),
         GradeSpec("999", "999", "نقاوة 999", "999 — فضة خالصة (Fine)", 0.999, true),
-        GradeSpec("958", "958", "نقاوة 958", "958 — بريطانيا (Britannia)", 0.958, false),
         GradeSpec("925", "925", "نقاوة 925", "925 — إسترليني (Sterling)", 0.925, true),
         GradeSpec("900", "900", "نقاوة 900", "900 — مسكوكات / عملات", 0.900, true),
-        GradeSpec("835", "835", "نقاوة 835", "835 — مشغولات أوروبية", 0.835, false),
-        GradeSpec("800", "800", "نقاوة 800", "800 — فضة تركية / مشغولات", 0.800, true),
+        GradeSpec("800", "800", "نقاوة 800", "800 — فضة تركية / مشغولات", 0.800, false),
       )
     }
   }
@@ -110,6 +108,11 @@ enum class MakingType(val label: String) {
 enum class MakingCurrency(val symbol: String) {
   USD("$"),
   IQD("د.ع"),
+}
+
+enum class SpreadMode(val label: String, val shortLabel: String) {
+  PERCENT("نسبة مئوية (%)", "%"),
+  AMOUNT("مبلغ رقمي", "$ / د.ع"),
 }
 
 enum class FxSource(
@@ -188,6 +191,8 @@ data class MetalState(
   val ozInput: String = "",
   val prevCloseOzInput: String = "",
   val prevCloseAuto: Boolean = true,
+  val weeklyPrevCloseOzInput: String = "",
+  val weeklyPrevCloseAuto: Boolean = true,
   val cmpGradeVal: String = "21",
   val wtInput: String = "",
   val weightUnit: WeightUnit = WeightUnit.GRAM,
@@ -195,7 +200,10 @@ data class MetalState(
   val makingFeeInput: String = "",
   val makingType: MakingType = MakingType.PER_GRAM,
   val makingCurrency: MakingCurrency = MakingCurrency.USD,
-  val taxInput: String = "",
+  val spreadInput: String = "",
+  val spreadMode: SpreadMode = SpreadMode.PERCENT,
+  val spreadScope: MakingType = MakingType.PER_GRAM,
+  val spreadCurrency: MakingCurrency = MakingCurrency.USD,
   val budgetInput: String = "",
   val budgetCurrency: MakingCurrency = MakingCurrency.IQD,
   val dayKey: String = "",
@@ -203,10 +211,14 @@ data class MetalState(
   val highOz: Double? = null,
   val lowOz: Double? = null,
   val lastSeenOz: Double? = null,
+  val marketBidUsd: Double? = null,
+  val marketAskUsd: Double? = null,
   val series: List<PricePoint> = emptyList(),
   val weekKey: String = "",
   val weeklyOpenOz: Double? = null,
   val weeklyPrevCloseOz: Double? = null,
+  val weeklyHighOz: Double? = null,
+  val weeklyLowOz: Double? = null,
   val weeklySeries: List<PricePoint> = emptyList(),
   val weeklyHistorySource: String = "",
   val weeklyHistorySyncedAtMs: Long = 0L,
@@ -280,6 +292,8 @@ data class MetalQuote(
   val priceUsd: Double,
   val prevCloseUsd: Double? = null,
   val openUsd: Double? = null,
+  val bidUsd: Double? = null,
+  val askUsd: Double? = null,
   val source: String,
 )
 
@@ -287,6 +301,11 @@ data class WeeklyChartHistory(
   val points: List<PricePoint>,
   val openPriceUsd: Double? = null,
   val prevClosePriceUsd: Double? = null,
+  val latestDayOpenUsd: Double? = null,
+  val dayHighUsd: Double? = null,
+  val dayLowUsd: Double? = null,
+  val weeklyHighUsd: Double? = null,
+  val weeklyLowUsd: Double? = null,
   val source: String,
   val isFuturesBasis: Boolean = false,
 )
@@ -342,8 +361,22 @@ data class OunceComparisonSideUi(
 data class OuncePerformanceUi(
   val curUsdText: String = "—",
   val curIqdText: String = "",
+  val dailyOpenUsdText: String = "—",
+  val dailyOpenIqdText: String = "",
+  val dailyCloseUsdText: String = "—",
+  val dailyCloseIqdText: String = "",
+  val dailyOpenVsClose: OunceComparisonSideUi = OunceComparisonSideUi(),
   val vsOpen: OunceComparisonSideUi = OunceComparisonSideUi(),
   val vsPrevClose: OunceComparisonSideUi = OunceComparisonSideUi(),
+  val weeklyOpenUsdText: String = "—",
+  val weeklyOpenIqdText: String = "",
+  val weeklyCloseUsdText: String = "—",
+  val weeklyCloseIqdText: String = "",
+  val weeklyOpenVsClose: OunceComparisonSideUi = OunceComparisonSideUi(),
+  val vsWeeklyOpen: OunceComparisonSideUi = OunceComparisonSideUi(),
+  val vsWeeklyPrevClose: OunceComparisonSideUi = OunceComparisonSideUi(),
+  val weeklyHighUsdText: String = "—",
+  val weeklyLowUsdText: String = "—",
 )
 
 data class PieceBreakdownUi(
@@ -351,18 +384,46 @@ data class PieceBreakdownUi(
   val preIqdText: String = "",
   val postUsdText: String = "—",
   val postIqdText: String = "",
+  val askWithSpreadUsdText: String = "—",
+  val askWithSpreadIqdText: String = "",
+  val bidTotalUsdText: String = "—",
+  val bidTotalIqdText: String = "",
+  val spreadDetailLabel: String? = null,
+  val spreadDetailText: String? = null,
+  val spreadAmountUsd: Double = 0.0,
+  val hasSpread: Boolean = false,
   val totalLabel: String = "السعر الإجمالي",
   val totalUsdText: String = "—",
   val totalIqdText: String = "",
   val equivalentGramsText: String? = null,
   val pureGramsLabel: String? = null,
   val pureGramsText: String? = null,
+  val fineOzText: String? = null,
+  val mithqalEqText: String? = null,
   val makingDetailText: String? = null,
-  val taxDetailLabel: String? = null,
-  val taxDetailText: String? = null,
   val gradeLabelShort: String = "",
   val weightSummaryShort: String = "",
   val invoiceSummary: String = "",
+  val unitEquivalents: List<UnitEquivalentUi> = emptyList(),
+)
+
+data class UnitEquivalentUi(
+  val unit: WeightUnit,
+  val shortLabel: String,
+  val valueText: String,
+)
+
+data class PopularKaratUi(
+  val grade: GradeSpec,
+  val subtitle: String,
+  val usdPerGramText: String,
+  val iqdPerGramText: String,
+  val deltaText: String?,
+  val deltaSign: Int,
+  val benchmarkLabel: String? = null,
+  val benchmarkUsdText: String? = null,
+  val benchmarkIqdText: String? = null,
+  val isFlagship: Boolean = false,
 )
 
 data class PricePulse(

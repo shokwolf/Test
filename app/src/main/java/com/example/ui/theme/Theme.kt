@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -8,7 +9,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 @Immutable
@@ -24,8 +24,10 @@ data class CalcAccentPalette(
   val ingotInk: Color,
   val background: Color = EmeraldDeep,
   val surface: Color = EmeraldSurface,
+  val elevated: Color = EmeraldElevated,
   val cardInner: Color = EmeraldCardInner,
   val border: Color = EmeraldBorder,
+  val borderSoft: Color = EmeraldBorderSoft,
   val textPrimary: Color = IvoryText,
   val textMuted: Color = MutedSage,
   val openLine: Color = ChartOpenLine,
@@ -36,8 +38,8 @@ private val GoldPalette = CalcAccentPalette(
   accent = GoldAccent,
   accentHighlight = GoldHighlight,
   accentDeep = GoldDeep,
-  accentTint = Color(0x29E4B84D),
-  accentGlow = Color(0x6BE4B84D),
+  accentTint = Color(0x28E5BA52),
+  accentGlow = Color(0x70E5BA52),
   ingotTop = GoldIngotTop,
   ingotMid = GoldIngotMid,
   ingotBot = GoldIngotBot,
@@ -48,8 +50,8 @@ private val SilverPalette = CalcAccentPalette(
   accent = SilverAccent,
   accentHighlight = SilverHighlight,
   accentDeep = SilverDeep,
-  accentTint = Color(0x26CFD8DC),
-  accentGlow = Color(0x61CFD8DC),
+  accentTint = Color(0x26D0DBE0),
+  accentGlow = Color(0x66D0DBE0),
   ingotTop = SilverIngotTop,
   ingotMid = SilverIngotMid,
   ingotBot = SilverIngotBot,
@@ -59,10 +61,10 @@ private val SilverPalette = CalcAccentPalette(
 val LocalCalcPalette = staticCompositionLocalOf { GoldPalette }
 
 private val AppShapes = Shapes(
-  small = RoundedCornerShape(8.dp),
-  medium = RoundedCornerShape(12.dp),
-  large = RoundedCornerShape(16.dp),
-  extraLarge = RoundedCornerShape(22.dp),
+  small = RoundedCornerShape(10.dp),
+  medium = RoundedCornerShape(14.dp),
+  large = RoundedCornerShape(18.dp),
+  extraLarge = RoundedCornerShape(24.dp),
 )
 
 @Composable

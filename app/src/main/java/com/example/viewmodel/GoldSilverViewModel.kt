@@ -20,6 +20,7 @@ import com.example.model.PersistedAppState
 import com.example.model.PieceBreakdownUi
 import com.example.model.PricePulse
 import com.example.model.SavedValuationItem
+import com.example.model.SpreadMode
 import com.example.model.WeightChipSpec
 import com.example.model.WeightUnit
 import kotlinx.coroutines.Job
@@ -59,6 +60,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   private var isFetchingHistory = false
   private var consecutiveQuoteFailures = 0
   private var lastFxApiFetchMs = 0L
+  private var lastBboFetchMs = 0L
   private var lastHistoryAttemptMs = 0L
   private var lastGoldPrice: Double? = null
   private var lastSilverPrice: Double? = null
@@ -150,7 +152,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           ozInput = MarketTimeUtils.formatFixedInput(cache.silverOzUsd, silverOzDecimals(cache.silverOzUsd)),
           openOz = next.silver.openOz ?: cache.silverOpenUsd ?: cache.silverOzUsd,
           prevCloseOzInput = next.silver.prevCloseOzInput.ifBlank {
-            cache.silverPrevCloseUsd?.let { MarketTimeUtils.formatFixedInput(it, 2) } ?: ""
+            cache.silverPrevCloseUsd?.let { MarketTimeUtils.formatFixedInput(it, silverOzDecimals(it)) } ?: ""
           },
         ),
       )
@@ -308,10 +310,10 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         ?: snapNow.cachedSnapshot.silverOzUsd
 
       val fallbackGoldSpot = if (existingGoldSpot == null && (goldIntra != null || goldWeekly != null)) {
-        repository.fetchMetalQuote("XAU")?.priceUsd
+        repository.fetchMetalQuote("XAU", includeBbo = true)?.priceUsd
       } else null
       val fallbackSilverSpot = if (existingSilverSpot == null && (silverIntra != null || silverWeekly != null)) {
-        repository.fetchMetalQuote("XAG")?.priceUsd
+        repository.fetchMetalQuote("XAG", includeBbo = true)?.priceUsd
       } else null
 
       val nowMs = System.currentTimeMillis()
@@ -416,9 +418,11 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         val nowMs = System.currentTimeMillis()
         val fxCooldown = if (s.fxApiRate.isBlank()) 5_000L else 30_000L
         val fetchFxNow = needFxApi && (force || nowMs - lastFxApiFetchMs >= fxCooldown)
+        val needBboNow = force || (s.gold.marketBidUsd == null || s.silver.marketBidUsd == null) || (nowMs - lastBboFetchMs >= 30_000L)
+        if (needBboNow) lastBboFetchMs = nowMs
 
-        val goldDeferred = async { repository.fetchMetalQuote("XAU") }
-        val silverDeferred = async { repository.fetchMetalQuote("XAG") }
+        val goldDeferred = async { repository.fetchMetalQuote("XAU", includeBbo = needBboNow) }
+        val silverDeferred = async { repository.fetchMetalQuote("XAG", includeBbo = needBboNow) }
         val fxDeferred = if (fetchFxNow) async { repository.fetchUsdToIqdRate() } else null
 
         val qGold = goldDeferred.await()
@@ -466,6 +470,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
               apiPrevClose = qGold.prevCloseUsd,
               apiOpen = qGold.openUsd,
               nowMs = nowMs,
+              bidUsd = qGold.bidUsd,
+              askUsd = qGold.askUsd,
             )
             if (nextState.autoSync) {
               val gStr = MarketTimeUtils.formatFixedInput(qGold.priceUsd, 2)
@@ -493,6 +499,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
               apiPrevClose = qSilver.prevCloseUsd,
               apiOpen = qSilver.openUsd,
               nowMs = nowMs,
+              bidUsd = qSilver.bidUsd,
+              askUsd = qSilver.askUsd,
             )
             if (nextState.autoSync) {
               val sStr = MarketTimeUtils.formatFixedInput(qSilver.priceUsd, silverOzDecimals(qSilver.priceUsd))
@@ -729,6 +737,13 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun onWeeklyPrevCloseOzChange(value: String) {
+    val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    updateActiveMetal {
+      it.copy(weeklyPrevCloseOzInput = clean, weeklyPrevCloseAuto = clean.trim().isEmpty())
+    }
+  }
+
   fun onCmpGradeChange(gradeVal: String) {
     updateActiveMetal { it.copy(cmpGradeVal = gradeVal) }
   }
@@ -850,9 +865,21 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     updateActiveMetal { it.copy(makingCurrency = currency) }
   }
 
-  fun onTaxInputChange(value: String) {
+  fun onSpreadInputChange(value: String) {
     val clean = MarketTimeUtils.sanitizeDecimalInput(value)
-    updateActiveMetal { it.copy(taxInput = clean) }
+    updateActiveMetal { it.copy(spreadInput = clean) }
+  }
+
+  fun onSpreadModeChange(mode: SpreadMode) {
+    updateActiveMetal { it.copy(spreadMode = mode) }
+  }
+
+  fun onSpreadScopeChange(scope: MakingType) {
+    updateActiveMetal { it.copy(spreadScope = scope) }
+  }
+
+  fun onSpreadCurrencyChange(currency: MakingCurrency) {
+    updateActiveMetal { it.copy(spreadCurrency = currency) }
   }
 
   fun onBudgetInputChange(value: String) {
@@ -912,6 +939,8 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         ozInput = current.ozInput,
         prevCloseOzInput = current.prevCloseOzInput,
         prevCloseAuto = current.prevCloseAuto,
+        weeklyPrevCloseOzInput = current.weeklyPrevCloseOzInput,
+        weeklyPrevCloseAuto = current.weeklyPrevCloseAuto,
         cmpGradeVal = current.cmpGradeVal,
         gradeVal = active.defaultGrade,
         dayKey = current.dayKey,
@@ -919,10 +948,14 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         highOz = current.highOz,
         lowOz = current.lowOz,
         lastSeenOz = current.lastSeenOz,
+        marketBidUsd = current.marketBidUsd,
+        marketAskUsd = current.marketAskUsd,
         series = current.series,
         weekKey = current.weekKey,
         weeklyOpenOz = current.weeklyOpenOz,
         weeklyPrevCloseOz = current.weeklyPrevCloseOz,
+        weeklyHighOz = current.weeklyHighOz,
+        weeklyLowOz = current.weeklyLowOz,
         weeklySeries = current.weeklySeries,
         weeklyHistorySource = current.weeklyHistorySource,
         weeklyHistorySyncedAtMs = current.weeklyHistorySyncedAtMs,

@@ -30,26 +30,30 @@ val AppTypography = Typography(
   displaySmall = TextStyle(
     fontFamily = AmiriFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 28.sp,
+    fontSize = 29.sp,
     lineHeight = 36.sp,
+    fontFeatureSettings = "tnum",
   ),
   headlineSmall = TextStyle(
     fontFamily = AmiriFontFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 21.sp,
     lineHeight = 28.sp,
+    fontFeatureSettings = "tnum",
   ),
   titleMedium = TextStyle(
     fontFamily = CairoFontFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 16.sp,
     lineHeight = 22.sp,
+    fontFeatureSettings = "tnum",
   ),
   titleSmall = TextStyle(
     fontFamily = CairoFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 14.sp,
     lineHeight = 20.sp,
+    fontFeatureSettings = "tnum",
   ),
   bodyLarge = TextStyle(
     fontFamily = CairoFontFamily,
@@ -74,17 +78,20 @@ val AppTypography = Typography(
     fontWeight = FontWeight.Bold,
     fontSize = 14.sp,
     lineHeight = 18.sp,
+    fontFeatureSettings = "tnum",
   ),
   labelMedium = TextStyle(
     fontFamily = CairoFontFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 12.sp,
     lineHeight = 16.sp,
+    fontFeatureSettings = "tnum",
   ),
   labelSmall = TextStyle(
     fontFamily = CairoFontFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 11.sp,
     lineHeight = 14.sp,
+    fontFeatureSettings = "tnum",
   ),
 )
