@@ -1,15 +1,15 @@
 {
   "name": "حاسبة الذهب والفضة",
   "short_name": "الذهب والفضة",
-  "description": "حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي والعمل بدون إنترنت",
+  "description": "حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي، شارت TradingView التفاعلي، والعمل بدون إنترنت",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "dir": "rtl",
   "lang": "ar",
-  "background_color": "#0E2627",
-  "theme_color": "#0E2627",
+  "background_color": "#050E1E",
+  "theme_color": "#050E1E",
   "icons": [
     {
       "src": "./icon.svg",

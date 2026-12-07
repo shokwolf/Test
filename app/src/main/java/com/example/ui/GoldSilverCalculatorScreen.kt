@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +63,6 @@ import com.example.domain.GoldSilverMath
 import com.example.domain.MarketTimeUtils
 import com.example.model.MetalType
 import com.example.ui.components.CalculatorHubTab
-import com.example.ui.components.DailyPerformanceCard
 import com.example.ui.components.LiveSyncBanner
 import com.example.ui.components.MetalSwitcherTabs
 import com.example.ui.components.PopularKaratsSpotlightCard
@@ -66,6 +70,7 @@ import com.example.ui.components.QuickJumpBar
 import com.example.ui.components.SavedValuationsCard
 import com.example.ui.components.SplashScreenOverlay
 import com.example.ui.components.TopHeaderBar
+import com.example.ui.components.TradingViewChartCard
 import com.example.ui.components.UnifiedCalculatorHubCard
 import com.example.ui.theme.GoldSilverTheme
 import com.example.ui.theme.LocalCalcPalette
@@ -84,15 +89,20 @@ fun GoldSilverCalculatorScreen(
 
   var showSplash by rememberSaveable { mutableStateOf(true) }
   var activeHubTab by rememberSaveable { mutableStateOf(CalculatorHubTab.PIECE) }
+  var isChartFullscreen by rememberSaveable { mutableStateOf(false) }
   var copiedFeedback by remember { mutableStateOf(false) }
   var savedFeedback by remember { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
 
+  if (isChartFullscreen) {
+    BackHandler { isChartFullscreen = false }
+  }
+
   LaunchedEffect(uiState.isInitialized) {
     if (uiState.isInitialized) {
-      delay(1300L)
+      delay(1200L)
       showSplash = false
     }
   }
@@ -113,7 +123,30 @@ fun GoldSilverCalculatorScreen(
 
   val goldOz = remember(appState.gold.ozInput) { MarketTimeUtils.parsePositive(appState.gold.ozInput) }
   val silverOz = remember(appState.silver.ozInput) { MarketTimeUtils.parsePositive(appState.silver.ozInput) }
+  val activeOz = if (activeMetal == MetalType.GOLD) goldOz else silverOz
   val fxRate = remember(appState.fxInput) { MarketTimeUtils.parsePositive(appState.fxInput) }
+
+  val activeOhlcBar = if (activeMetal == MetalType.GOLD) uiState.goldOhlcBar else uiState.silverOhlcBar
+  val activeOhlcSource = if (activeMetal == MetalType.GOLD) uiState.goldOhlcSource else uiState.silverOhlcSource
+  val ohlcUi = remember(
+    activeOhlcBar,
+    activeOz,
+    fxRate,
+    activeMetal,
+    appState.chartTimeframe,
+    activeOhlcSource,
+    uiState.isFetchingOhlc,
+  ) {
+    GoldSilverMath.buildOhlcSnapshotUi(
+      bar = activeOhlcBar,
+      liveSpotUsd = activeOz,
+      fxRate = fxRate,
+      decimals = activeMetal.decimals,
+      timeframeLabel = appState.chartTimeframe.statusLabel,
+      sourceLabel = activeOhlcSource,
+      isLoading = uiState.isFetchingOhlc,
+    )
+  }
 
   val popularKarats = remember(activeMetal, metalState, fxRate) {
     GoldSilverMath.computePopularKarats(activeMetal, metalState, fxRate)
@@ -159,8 +192,8 @@ fun GoldSilverCalculatorScreen(
     GoldSilverMath.computeReverseBudget(activeMetal, metalState, fxRate)
   }
 
-  val goldSilverRatio = remember(goldOz, silverOz) {
-    GoldSilverMath.computeGoldSilverRatio(goldOz, silverOz)
+  val goldSilverRatio = remember(appState.gold.ozInput, appState.silver.ozInput) {
+    GoldSilverMath.computeGoldSilverRatio(appState.gold, appState.silver)
   }
 
   fun showToastMessage(msg: String) {
@@ -206,26 +239,26 @@ fun GoldSilverCalculatorScreen(
             .drawBehind {
               drawCircle(
                 brush = Brush.radialGradient(
-                  colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
+                  colors = listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent),
                   center = Offset(size.width * 0.5f, 0f),
                   radius = size.width * 0.92f,
                 ),
               )
               drawCircle(
                 brush = Brush.radialGradient(
-                  colors = listOf(palette.accentHighlight.copy(alpha = 0.08f), Color.Transparent),
+                  colors = listOf(palette.accentHighlight.copy(alpha = 0.09f), Color.Transparent),
                   center = Offset(size.width * 0.12f, size.height * 0.28f),
                   radius = size.width * 0.65f,
                 ),
               )
               drawCircle(
                 brush = Brush.radialGradient(
-                  colors = listOf(palette.border.copy(alpha = 0.6f), Color.Transparent),
+                  colors = listOf(palette.border.copy(alpha = 0.65f), Color.Transparent),
                   center = Offset(size.width, size.height),
                   radius = size.width * 0.85f,
                 ),
               )
-              val lineColor = palette.accent.copy(alpha = 0.045f)
+              val lineColor = palette.accent.copy(alpha = 0.05f)
               drawLine(
                 color = lineColor,
                 start = Offset(0f, size.height * 0.16f),
@@ -292,7 +325,6 @@ fun GoldSilverCalculatorScreen(
             }
 
             if (isExpandedScreen) {
-              // Two-pane canonical layout for tablets and wide foldables
               val leftScrollState = rememberScrollState()
               val rightScrollState = rememberScrollState()
 
@@ -348,20 +380,16 @@ fun GoldSilverCalculatorScreen(
                     },
                   )
 
-                  DailyPerformanceCard(
+                  TradingViewChartCard(
                     activeMetal = activeMetal,
-                    metalState = metalState,
-                    fxRate = fxRate,
-                    sessionInfo = uiState.sessionInfo,
                     chartTimeframe = appState.chartTimeframe,
-                    chartBaseline = appState.chartBaseline,
-                    isFetchingChartHistory = uiState.isFetchingChartHistory,
+                    ohlc = ohlcUi,
+                    sessionInfo = uiState.sessionInfo,
                     isOnline = uiState.isOnline,
-                    onPrevCloseChange = viewModel::onPrevCloseOzChange,
-                    onWeeklyPrevCloseChange = viewModel::onWeeklyPrevCloseOzChange,
-                    onCmpGradeChange = viewModel::onCmpGradeChange,
+                    isFullscreen = false,
                     onSelectTimeframe = viewModel::setChartTimeframe,
-                    onSelectBaseline = viewModel::setChartBaseline,
+                    onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
+                    onToggleFullscreen = { isChartFullscreen = true },
                   )
 
                   Spacer(Modifier.height(16.dp))
@@ -434,11 +462,10 @@ fun GoldSilverCalculatorScreen(
                 }
               }
             } else {
-              // Single-column layout for handheld phones
               val scrollState = rememberScrollState()
               var popularY by remember { mutableFloatStateOf(0f) }
               var hubY by remember { mutableFloatStateOf(0f) }
-              var perfY by remember { mutableFloatStateOf(0f) }
+              var chartY by remember { mutableFloatStateOf(0f) }
               var savedY by remember { mutableFloatStateOf(0f) }
 
               Column(
@@ -454,7 +481,7 @@ fun GoldSilverCalculatorScreen(
                 QuickJumpBar(
                   onJumpPopular = { scope.launch { scrollState.animateScrollTo(popularY.toInt().coerceAtLeast(0)) } },
                   onJumpHub = { scope.launch { scrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) } },
-                  onJumpMarket = { scope.launch { scrollState.animateScrollTo(perfY.toInt().coerceAtLeast(0)) } },
+                  onJumpMarket = { scope.launch { scrollState.animateScrollTo(chartY.toInt().coerceAtLeast(0)) } },
                   onJumpSaved = if (appState.savedValuations.isNotEmpty()) {
                     { scope.launch { scrollState.animateScrollTo(savedY.toInt().coerceAtLeast(0)) } }
                   } else null,
@@ -542,21 +569,17 @@ fun GoldSilverCalculatorScreen(
                   modifier = Modifier.onGloballyPositioned { hubY = it.positionInParent().y },
                 )
 
-                DailyPerformanceCard(
+                TradingViewChartCard(
                   activeMetal = activeMetal,
-                  metalState = metalState,
-                  fxRate = fxRate,
-                  sessionInfo = uiState.sessionInfo,
                   chartTimeframe = appState.chartTimeframe,
-                  chartBaseline = appState.chartBaseline,
-                  isFetchingChartHistory = uiState.isFetchingChartHistory,
+                  ohlc = ohlcUi,
+                  sessionInfo = uiState.sessionInfo,
                   isOnline = uiState.isOnline,
-                  onPrevCloseChange = viewModel::onPrevCloseOzChange,
-                  onWeeklyPrevCloseChange = viewModel::onWeeklyPrevCloseOzChange,
-                  onCmpGradeChange = viewModel::onCmpGradeChange,
+                  isFullscreen = false,
                   onSelectTimeframe = viewModel::setChartTimeframe,
-                  onSelectBaseline = viewModel::setChartBaseline,
-                  modifier = Modifier.onGloballyPositioned { perfY = it.positionInParent().y },
+                  onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
+                  onToggleFullscreen = { isChartFullscreen = true },
+                  modifier = Modifier.onGloballyPositioned { chartY = it.positionInParent().y },
                 )
 
                 SavedValuationsCard(
@@ -575,6 +598,33 @@ fun GoldSilverCalculatorScreen(
                 Spacer(Modifier.height(16.dp))
               }
             }
+          }
+        }
+
+        // In-tree Fullscreen TradingView Overlay (avoids PopupWindow/Dialog surface issues)
+        AnimatedVisibility(
+          visible = isChartFullscreen,
+          enter = fadeIn(animationSpec = androidx.compose.animation.core.tween(200)),
+          exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(180)),
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(palette.background)
+              .windowInsetsPadding(WindowInsets.safeDrawing),
+          ) {
+            TradingViewChartCard(
+              activeMetal = activeMetal,
+              chartTimeframe = appState.chartTimeframe,
+              ohlc = ohlcUi,
+              sessionInfo = uiState.sessionInfo,
+              isOnline = uiState.isOnline,
+              isFullscreen = true,
+              onSelectTimeframe = viewModel::setChartTimeframe,
+              onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
+              onToggleFullscreen = { isChartFullscreen = false },
+              modifier = Modifier.fillMaxSize(),
+            )
           }
         }
 

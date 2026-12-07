@@ -11,9 +11,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.GoldSilverMath
-import com.example.domain.MarketTimeUtils
 import com.example.model.CachedMarketSnapshot
-import com.example.model.ChartBaseline
 import com.example.model.ChartTimeframe
 import com.example.model.FxSource
 import com.example.model.MakingCurrency
@@ -21,22 +19,25 @@ import com.example.model.MakingType
 import com.example.model.MetalQuote
 import com.example.model.MetalState
 import com.example.model.MetalType
+import com.example.model.OhlcBar
 import com.example.model.PersistedAppState
-import com.example.model.PricePoint
 import com.example.model.SavedValuationItem
 import com.example.model.SpreadMode
-import com.example.model.WeeklyChartHistory
 import com.example.model.WeightUnit
+import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -44,9 +45,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 private val Context.calcDataStore: DataStore<Preferences> by preferencesDataStore(name = "gold_silver_calc_v1")
 
@@ -79,28 +77,27 @@ class MetalPriceRepository(private val context: Context) {
     }
   }
 
+  private val sharedPool = ConnectionPool(12, 2, TimeUnit.MINUTES)
+
   private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    .connectionPool(sharedPool)
     .cookieJar(inMemoryCookieJar)
-    .connectTimeout(7000, TimeUnit.MILLISECONDS)
-    .readTimeout(8000, TimeUnit.MILLISECONDS)
-    .writeTimeout(7000, TimeUnit.MILLISECONDS)
+    .retryOnConnectionFailure(true)
+    .connectTimeout(4000, TimeUnit.MILLISECONDS)
+    .readTimeout(5000, TimeUnit.MILLISECONDS)
+    .writeTimeout(4000, TimeUnit.MILLISECONDS)
     .build()
 
   private val liveQuoteClient: OkHttpClient = httpClient.newBuilder()
-    .connectTimeout(2500, TimeUnit.MILLISECONDS)
-    .readTimeout(3000, TimeUnit.MILLISECONDS)
-    .writeTimeout(2500, TimeUnit.MILLISECONDS)
-    .callTimeout(4500, TimeUnit.MILLISECONDS)
+    .connectTimeout(1500, TimeUnit.MILLISECONDS)
+    .readTimeout(1800, TimeUnit.MILLISECONDS)
+    .writeTimeout(1500, TimeUnit.MILLISECONDS)
+    .callTimeout(2500, TimeUnit.MILLISECONDS)
     .build()
 
-  private val goldPriceClosesMutex = Mutex()
   private val sourceFailureUntilMs = ConcurrentHashMap<String, Long>()
-
   @Volatile private var cachedYahooCrumb: String? = null
   @Volatile private var cachedYahooCrumbAtMs: Long = 0L
-  @Volatile private var cachedGoldPriceCloses: Pair<Double?, Double?>? = null
-  @Volatile private var cachedGoldPriceClosesAtMs: Long = 0L
-  @Volatile private var cachedGoldPriceClosesSession: String = ""
 
   fun isCurrentlyOnline(): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -129,8 +126,7 @@ class MetalPriceRepository(private val context: Context) {
       }
 
       override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-        val hasNet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        trySend(hasNet)
+        trySend(networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
       }
 
       override fun onLost(network: Network) {
@@ -158,7 +154,7 @@ class MetalPriceRepository(private val context: Context) {
     return nowMs < until
   }
 
-  private fun markSourceFailed(key: String, cooldownMs: Long = 45_000L) {
+  private fun markSourceFailed(key: String, cooldownMs: Long = 20_000L) {
     sourceFailureUntilMs[key] = System.currentTimeMillis() + cooldownMs
   }
 
@@ -166,85 +162,71 @@ class MetalPriceRepository(private val context: Context) {
     sourceFailureUntilMs.remove(key)
   }
 
-  private suspend fun fetchGoldPriceOrgCloses(): Pair<Double?, Double?> = goldPriceClosesMutex.withLock {
-    val now = System.currentTimeMillis()
-    val sessionKey = MarketTimeUtils.getTradingSessionKey(now)
-    val cached = cachedGoldPriceCloses
-    if (cached != null &&
-      cached.first != null &&
-      cached.second != null &&
-      cachedGoldPriceClosesSession == sessionKey &&
-      (now - cachedGoldPriceClosesAtMs) < 900_000L
-    ) {
-      return@withLock cached
-    }
-    if (isSourceCoolingDown("goldprice_closes", now) && cached != null) {
-      return@withLock cached
-    }
-    val body = getLiveBody("https://data-asg.goldprice.org/dbXRates/USD")
-    if (body == null) {
-      markSourceFailed("goldprice_closes", 60_000L)
-      return@withLock (cached ?: (null to null))
-    }
-    return@withLock runCatching {
-      val json = JSONObject(body)
-      val items = json.optJSONArray("items")
-      if (items != null && items.length() > 0) {
-        val item = items.getJSONObject(0)
-        val xauClose = item.optDouble("xauClose", Double.NaN).takeIf { it.isFinite() && it in 300.0..30000.0 }
-        val xagClose = item.optDouble("xagClose", Double.NaN).takeIf { it.isFinite() && it in 3.0..1500.0 }
-        val res = xauClose to xagClose
-        cachedGoldPriceCloses = res
-        cachedGoldPriceClosesAtMs = now
-        cachedGoldPriceClosesSession = sessionKey
-        clearSourceFailed("goldprice_closes")
-        res
-      } else {
-        cached ?: (null to null)
-      }
-    }.getOrElse { cached ?: (null to null) }
-  }
-
   suspend fun fetchMetalQuote(symbol: String, includeBbo: Boolean = false): MetalQuote? = withContext(Dispatchers.IO) {
     val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
     fun isOk(p: Double?): Boolean = p != null && p.isFinite() && p in minPrice..maxPrice
 
     val now = System.currentTimeMillis()
-    var primaryQuote: MetalQuote? = null
     val goldApiKey = "gold-api:$symbol"
+    val swissKey = "swissquote:$symbol"
 
-    // Source 1: gold-api.com (skipped briefly for 45s if it failed/timed out so 1s polls don't stall)
-    if (!isSourceCoolingDown(goldApiKey, now)) {
-      val body1 = getLiveBody("https://api.gold-api.com/price/$symbol")
-      val parsed1 = body1?.let { body ->
-        runCatching {
-          val json = JSONObject(body)
-          val p1 = json.optDouble("price", Double.NaN)
-          if (isOk(p1)) {
-            val prev = json.optDouble("prev_close_price", json.optDouble("prevClose", Double.NaN))
-              .takeIf { it.isFinite() && it in minPrice..maxPrice }
-            val open = json.optDouble("open_price", json.optDouble("open", Double.NaN))
-              .takeIf { it.isFinite() && it in minPrice..maxPrice }
-            MetalQuote(priceUsd = p1, prevCloseUsd = prev, openUsd = open, source = "gold-api")
-          } else null
-        }.getOrNull()
-      }
-      if (parsed1 != null) {
-        clearSourceFailed(goldApiKey)
-        primaryQuote = parsed1
-      } else {
-        markSourceFailed(goldApiKey, 45_000L)
-      }
+    // Query primary feeds in parallel so live ticks complete in the latency of the fastest source
+    val (goldApiQuote, swissQuote) = coroutineScope {
+      val gDeferred = if (!isSourceCoolingDown(goldApiKey, now)) {
+        async {
+          val body1 = getLiveBody("https://api.gold-api.com/price/$symbol")
+          val parsed = body1?.let { body ->
+            runCatching {
+              val p1 = JSONObject(body).optDouble("price", Double.NaN)
+              if (isOk(p1)) MetalQuote(priceUsd = p1, source = "gold-api") else null
+            }.getOrNull()
+          }
+          if (parsed != null) clearSourceFailed(goldApiKey) else markSourceFailed(goldApiKey, 20_000L)
+          parsed
+        }
+      } else null
+
+      val sDeferred = if (!isSourceCoolingDown(swissKey, now) && (includeBbo || isSourceCoolingDown(goldApiKey, now))) {
+        async {
+          val body2 = getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")
+          val parsed = body2?.let { body ->
+            runCatching {
+              val arr = JSONArray(body)
+              if (arr.length() > 0) {
+                val prices = arr.getJSONObject(0).optJSONArray("spreadProfilePrices")
+                if (prices != null && prices.length() > 0) {
+                  val sp = prices.getJSONObject(0)
+                  val bid = sp.optDouble("bid", Double.NaN)
+                  val ask = sp.optDouble("ask", Double.NaN)
+                  if (bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
+                    val mid = (bid + ask) / 2.0
+                    if (isOk(mid)) MetalQuote(priceUsd = mid, bidUsd = bid, askUsd = ask, source = "swissquote") else null
+                  } else null
+                } else null
+              } else null
+            }.getOrNull()
+          }
+          if (parsed != null) clearSourceFailed(swissKey) else markSourceFailed(swissKey, 20_000L)
+          parsed
+        }
+      } else null
+
+      gDeferred?.await() to sDeferred?.await()
     }
 
-    // Source 2: Swissquote BBO feed (fast real-time FX/metals tick feed + live bid/ask spread)
-    val swissKey = "swissquote:$symbol"
-    val needSwissquote = (primaryQuote == null || (includeBbo && primaryQuote.bidUsd == null)) &&
-      !isSourceCoolingDown(swissKey, now)
-    if (needSwissquote) {
-      val body2 = getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")
-      val parsed2 = body2?.let { body ->
-        runCatching {
+    if (goldApiQuote != null) {
+      return@withContext if (swissQuote != null) {
+        goldApiQuote.copy(bidUsd = swissQuote.bidUsd, askUsd = swissQuote.askUsd)
+      } else {
+        goldApiQuote
+      }
+    }
+    if (swissQuote != null) return@withContext swissQuote
+
+    // Retry Swissquote synchronously if both gold-api failed and includeBbo was false
+    if (!isSourceCoolingDown(swissKey, now)) {
+      getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")?.let { body ->
+        val parsed = runCatching {
           val arr = JSONArray(body)
           if (arr.length() > 0) {
             val prices = arr.getJSONObject(0).optJSONArray("spreadProfilePrices")
@@ -259,204 +241,71 @@ class MetalPriceRepository(private val context: Context) {
             } else null
           } else null
         }.getOrNull()
-      }
-      if (parsed2 != null) {
-        clearSourceFailed(swissKey)
-        primaryQuote = if (primaryQuote == null) {
-          parsed2
-        } else {
-          primaryQuote.copy(bidUsd = parsed2.bidUsd, askUsd = parsed2.askUsd)
-        }
-      } else {
-        markSourceFailed(swissKey, 30_000L)
-      }
-    }
-
-    // Source 3: goldprice.org (live price + authoritative prevClose when available)
-    if (primaryQuote == null && !isSourceCoolingDown("goldprice_closes", now)) {
-      getLiveBody("https://data-asg.goldprice.org/dbXRates/USD")?.let { body ->
-        runCatching {
-          val json = JSONObject(body)
-          val items = json.optJSONArray("items")
-          if (items != null && items.length() > 0) {
-            val item = items.getJSONObject(0)
-            val p3 = item.optDouble(if (symbol == "XAU") "xauPrice" else "xagPrice", Double.NaN)
-            val prev = item.optDouble(if (symbol == "XAU") "xauClose" else "xagClose", Double.NaN)
-              .takeIf { it.isFinite() && it in minPrice..maxPrice }
-            if (isOk(p3)) {
-              primaryQuote = MetalQuote(priceUsd = p3, prevCloseUsd = prev, source = "goldprice")
-            }
-          }
+        if (parsed != null) {
+          clearSourceFailed(swissKey)
+          return@withContext parsed
         }
       }
     }
 
-    // Source 4 (Gold last resort): Binance PAXGUSDT real-time ticker
-    if (primaryQuote == null && symbol == "XAU") {
+    // Gold rapid fallback: Binance PAXGUSDT
+    if (symbol == "XAU") {
       getLiveBody("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT")?.let { body ->
         runCatching {
           val p4 = JSONObject(body).optString("price").toDoubleOrNull()
           if (isOk(p4)) {
-            primaryQuote = MetalQuote(priceUsd = p4!!, source = "binance:PAXG")
+            return@withContext MetalQuote(priceUsd = p4!!, source = "binance:PAXG")
           }
         }
       }
     }
 
-    val quote = primaryQuote ?: return@withContext null
-    if (quote.prevCloseUsd == null) {
-      val (xauClose, xagClose) = fetchGoldPriceOrgCloses()
-      val fallbackPrev = if (symbol == "XAU") xauClose else xagClose
-      if (fallbackPrev != null) {
-        return@withContext quote.copy(prevCloseUsd = fallbackPrev)
-      }
-    }
-    quote
+    null
   }
 
   suspend fun fetchUsdToIqdRate(): Double? = withContext(Dispatchers.IO) {
-    // Primary: open.er-api.com
     getLiveBody("https://open.er-api.com/v6/latest/USD")?.let { body ->
       runCatching {
-        val json = JSONObject(body)
-        val rates = json.optJSONObject("rates") ?: return@let null
+        val rates = JSONObject(body).optJSONObject("rates") ?: return@let null
         val iqd = rates.optDouble("IQD", Double.NaN)
         if (iqd.isFinite() && iqd > 100.0) iqd else null
       }.getOrNull()
     }?.let { return@withContext it }
 
-    // Backup: fawazahmed0 currency-api via jsDelivr CDN
     getLiveBody("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json")?.let { body ->
       runCatching {
-        val json = JSONObject(body)
-        val usd = json.optJSONObject("usd") ?: return@let null
+        val usd = JSONObject(body).optJSONObject("usd") ?: return@let null
         val iqd = usd.optDouble("iqd", Double.NaN)
         if (iqd.isFinite() && iqd > 100.0) iqd else null
       }.getOrNull()
     }
   }
 
-  /**
-   * Fetches both intraday (5m bars) and weekly (5-day bars) for a metal in a single coordinated
-   * pass to prevent burst 429 rate-limits on Yahoo Finance and CoinGecko.
-   */
-  suspend fun fetchSymbolHistories(
+  suspend fun fetchOhlcSnapshot(
     symbol: String,
-    needIntraday: Boolean,
-    needWeekly: Boolean,
-  ): Pair<WeeklyChartHistory?, WeeklyChartHistory?> = withContext(Dispatchers.IO) {
-    if (!needIntraday && !needWeekly) return@withContext (null to null)
+    timeframe: ChartTimeframe,
+  ): Pair<OhlcBar, String>? = withContext(Dispatchers.IO) {
+    val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
 
-    var intradayHist: WeeklyChartHistory? = null
-    var weeklyHist: WeeklyChartHistory? = null
-
-    // 1. Primary: Yahoo Finance 5d / 5m covers BOTH 5 trading days (weekly) AND 5m intraday!
-    val yahoo5d5m = fetchYahooHistory(
+    val yahooResult = fetchYahooOhlc(
       symbol = symbol,
-      yahooRange = "5d",
-      yahooInterval = "5m",
-      minSpanMs = 45L * 60_000L,
+      timeframe = timeframe,
+      minPrice = minPrice,
+      maxPrice = maxPrice,
     )
-    if (yahoo5d5m != null) {
-      intradayHist = yahoo5d5m
-      val spanMs = yahoo5d5m.points.last().timestampMs - yahoo5d5m.points.first().timestampMs
-      if (needWeekly && spanMs >= 18L * 3600_000L) {
-        weeklyHist = downsampleToWeeklyHistory(yahoo5d5m)
-      }
-    }
+    if (yahooResult != null) return@withContext yahooResult
 
-    fun hasPriorWeekBars(hist: WeeklyChartHistory?): Boolean {
-      val pts = hist?.points ?: return false
-      if (pts.isEmpty()) return false
-      val latestWk = MarketTimeUtils.getWeeklySessionKey(pts.last().timestampMs)
-      return pts.any { MarketTimeUtils.getWeeklySessionKey(it.timestampMs) < latestWk }
-    }
-
-    // If weekly still needed or lacks prior week bars for weekly-close comparison, try Yahoo 1mo/1h (trimmed to 14d)
-    if (needWeekly && (weeklyHist == null || !hasPriorWeekBars(weeklyHist))) {
-      val yahoo1mo = fetchYahooHistory(
-        symbol = symbol,
-        yahooRange = "1mo",
-        yahooInterval = "1h",
-        minSpanMs = 24L * 3600_000L,
-      )
-      if (yahoo1mo != null && yahoo1mo.points.isNotEmpty()) {
-        val cutoff = yahoo1mo.points.last().timestampMs - 14L * 86_400_000L
-        val sliced = yahoo1mo.points.filter { it.timestampMs >= cutoff }
-        if (sliced.size >= 6) {
-          weeklyHist = yahoo1mo.copy(points = sliced)
-        }
-      }
-      if (weeklyHist == null) {
-        weeklyHist = fetchYahooHistory(
-          symbol = symbol,
-          yahooRange = "5d",
-          yahooInterval = "1h",
-          minSpanMs = 6L * 3600_000L,
-        )
-      }
-    }
-
-    // 2. Reliable Gold Backup: Binance PAXGUSDT (1:1 London Good Delivery Gold token, filtered to real market hours)
     if (symbol == "XAU") {
-      if (needIntraday && intradayHist == null) {
-        intradayHist = fetchBinanceKlinesHistory(
-          pair = "PAXGUSDT",
-          interval = "5m",
-          limit = 1000,
-          symbol = symbol,
-          minSpanMs = 45L * 60_000L,
-        )
-      }
-      if (needWeekly && (weeklyHist == null || !hasPriorWeekBars(weeklyHist))) {
-        val binance14d = fetchBinanceKlinesHistory(
-          pair = "PAXGUSDT",
-          interval = "1h",
-          limit = 336,
-          symbol = symbol,
-          minSpanMs = 6L * 3600_000L,
-        )
-        if (binance14d != null && (weeklyHist == null || hasPriorWeekBars(binance14d))) {
-          weeklyHist = binance14d
-        }
-      }
+      val binanceResult = fetchBinanceOhlc(
+        pair = "PAXGUSDT",
+        interval = timeframe.binanceInterval,
+        minPrice = minPrice,
+        maxPrice = maxPrice,
+      )
+      if (binanceResult != null) return@withContext binanceResult
     }
 
-    // 3. Secondary Fallback: CoinGecko 1:1 metal-backed tokens (only called if primary failed)
-    val cgCoin = if (symbol == "XAU") "tether-gold" else "kinesis-silver"
-    val cgSource = if (symbol == "XAU") "coingecko:XAUT" else "coingecko:KAG"
-    if (needWeekly && weeklyHist == null) {
-      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=14")?.let { body ->
-        weeklyHist = parseCoinGeckoWeeklyHistory(
-          body = body,
-          symbol = symbol,
-          source = cgSource,
-          minSpanMs = 6L * 3600_000L,
-        )?.copy(isFuturesBasis = true)
-      }
-    }
-    if (needIntraday && intradayHist == null) {
-      getBrowserBody("https://api.coingecko.com/api/v3/coins/$cgCoin/market_chart?vs_currency=usd&days=5")?.let { body ->
-        intradayHist = parseCoinGeckoWeeklyHistory(
-          body = body,
-          symbol = symbol,
-          source = cgSource,
-          minSpanMs = 45L * 60_000L,
-        )?.copy(isFuturesBasis = true)
-      }
-    }
-
-    intradayHist to weeklyHist
-  }
-
-  private fun downsampleToWeeklyHistory(hist: WeeklyChartHistory): WeeklyChartHistory {
-    val pts = hist.points
-    if (pts.size <= 220) return hist
-    val stride = (pts.size / 180.0).toInt().coerceAtLeast(2)
-    val head = pts.first()
-    val tail = pts.last()
-    val sampled = pts.drop(1).dropLast(1).filterIndexed { idx, _ -> idx % stride == 0 }
-    return hist.copy(points = listOf(head) + sampled + listOf(tail))
+    null
   }
 
   private fun ensureYahooCrumb(forceRefresh: Boolean = false): String? {
@@ -465,7 +314,6 @@ class MetalPriceRepository(private val context: Context) {
     if (!forceRefresh && !existing.isNullOrBlank() && (now - cachedYahooCrumbAtMs) < 900_000L) {
       return existing
     }
-    // Seed cookies via fc.yahoo.com then fetch crumb
     getBrowserResponse("https://fc.yahoo.com")
     val crumbResp = getBrowserResponse("https://query1.finance.yahoo.com/v1/test/getcrumb")
     val crumb = crumbResp.second?.trim()?.takeIf { crumbResp.first == 200 && it.isNotBlank() && !it.contains("<") }
@@ -476,26 +324,26 @@ class MetalPriceRepository(private val context: Context) {
     return crumb
   }
 
-  private fun fetchYahooHistory(
+  private fun fetchYahooOhlc(
     symbol: String,
-    yahooRange: String,
-    yahooInterval: String,
-    minSpanMs: Long,
-  ): WeeklyChartHistory? {
+    timeframe: ChartTimeframe,
+    minPrice: Double,
+    maxPrice: Double,
+  ): Pair<OhlcBar, String>? {
     val tickers = if (symbol == "XAU") {
-      listOf("XAUUSD=X" to false, "GC=F" to true)
+      listOf("XAUUSD=X", "GC=F")
     } else {
-      listOf("XAGUSD=X" to false, "SI=F" to true)
+      listOf("XAGUSD=X", "SI=F")
     }
     val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
     val nowMs = System.currentTimeMillis()
 
-    for ((ticker, isFuturesBasis) in tickers) {
+    for (ticker in tickers) {
       val cooldownKey = "yahoo:$ticker"
       if (isSourceCoolingDown(cooldownKey, nowMs)) continue
       val encoded = runCatching { URLEncoder.encode(ticker, "UTF-8") }.getOrElse { ticker }
       for (host in hosts) {
-        val baseUrl = "https://$host/v8/finance/chart/$encoded?range=$yahooRange&interval=$yahooInterval&includePrePost=true"
+        val baseUrl = "https://$host/v8/finance/chart/$encoded?range=${timeframe.yahooRange}&interval=${timeframe.yahooInterval}&includePrePost=true"
         val existingCrumb = cachedYahooCrumb
         val firstUrl = if (!existingCrumb.isNullOrBlank()) {
           "$baseUrl&crumb=${URLEncoder.encode(existingCrumb, "UTF-8")}"
@@ -506,8 +354,7 @@ class MetalPriceRepository(private val context: Context) {
         if ((code == 401 || code == 403 || body == null) && code != 404) {
           val freshCrumb = ensureYahooCrumb(forceRefresh = true)
           if (!freshCrumb.isNullOrBlank()) {
-            val retryUrl = "$baseUrl&crumb=${URLEncoder.encode(freshCrumb, "UTF-8")}"
-            val retry = getBrowserResponse(retryUrl)
+            val retry = getBrowserResponse("$baseUrl&crumb=${URLEncoder.encode(freshCrumb, "UTF-8")}")
             code = retry.first
             body = retry.second
           }
@@ -517,16 +364,16 @@ class MetalPriceRepository(private val context: Context) {
           break
         }
         if (body != null) {
-          val parsed = parseYahooWeeklyHistory(
-            body = body,
-            symbol = symbol,
-            tickerSource = "yahoo:$ticker",
-            isFuturesBasis = isFuturesBasis,
-            minSpanMs = minSpanMs,
+          val parsed = parseYahooOhlcBars(body)
+          val latest = GoldSilverMath.extractLatestOhlcFromBars(
+            bars = parsed,
+            minPrice = minPrice,
+            maxPrice = maxPrice,
+            groupSize = timeframe.ohlcGroupSize,
           )
-          if (parsed != null) {
+          if (latest != null) {
             clearSourceFailed(cooldownKey)
-            return parsed
+            return latest to "Yahoo ($ticker)"
           }
         }
         if (code == 429) {
@@ -538,28 +385,23 @@ class MetalPriceRepository(private val context: Context) {
     return null
   }
 
-  private fun fetchBinanceKlinesHistory(
+  private fun fetchBinanceOhlc(
     pair: String,
     interval: String,
-    limit: Int,
-    symbol: String,
-    minSpanMs: Long,
-  ): WeeklyChartHistory? {
-    val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=$interval&limit=$limit"
-    val body = getBody(url) ?: return null
-    return parseBinanceKlines(
-      body = body,
-      symbol = symbol,
-      source = "binance:$pair",
-      minSpanMs = minSpanMs,
-    )
+    minPrice: Double,
+    maxPrice: Double,
+  ): Pair<OhlcBar, String>? {
+    val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=$interval&limit=6"
+    val body = getLiveBody(url) ?: return null
+    val bars = parseBinanceOhlcBars(body)
+    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+      bars = bars,
+      minPrice = minPrice,
+      maxPrice = maxPrice,
+      groupSize = 1,
+    ) ?: return null
+    return latest to "Binance:$pair"
   }
-
-  suspend fun fetchWeeklyHistory(symbol: String): WeeklyChartHistory? =
-    fetchSymbolHistories(symbol, needIntraday = false, needWeekly = true).second
-
-  suspend fun fetchIntradayHistory(symbol: String): WeeklyChartHistory? =
-    fetchSymbolHistories(symbol, needIntraday = true, needWeekly = false).first
 
   private fun getBodyWithClient(client: OkHttpClient, url: String): String? {
     val req = Request.Builder()
@@ -574,8 +416,6 @@ class MetalPriceRepository(private val context: Context) {
       }
     }.getOrNull()
   }
-
-  private fun getBody(url: String): String? = getBodyWithClient(httpClient, url)
 
   private fun getLiveBody(url: String): String? = getBodyWithClient(liveQuoteClient, url)
 
@@ -599,151 +439,54 @@ class MetalPriceRepository(private val context: Context) {
     }.getOrElse { -1 to null }
   }
 
-  private fun getBrowserBody(url: String): String? = getBrowserResponse(url).second
-
   internal companion object {
-    fun parseYahooWeeklyHistory(
-      body: String,
-      symbol: String,
-      tickerSource: String,
-      isFuturesBasis: Boolean,
-      minSpanMs: Long = 6L * 3600_000L,
-    ): WeeklyChartHistory? = runCatching {
-      val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+    fun parseYahooOhlcBars(body: String): List<OhlcBar> = runCatching {
       val root = JSONObject(body)
-      val chart = root.optJSONObject("chart") ?: return@runCatching null
-      val resultArr = chart.optJSONArray("result") ?: return@runCatching null
-      if (resultArr.length() == 0) return@runCatching null
+      val resultArr = root.optJSONObject("chart")?.optJSONArray("result") ?: return@runCatching emptyList()
+      if (resultArr.length() == 0) return@runCatching emptyList()
       val res0 = resultArr.getJSONObject(0)
-      val timestamps = res0.optJSONArray("timestamp") ?: return@runCatching null
-      val quoteArr = res0.optJSONObject("indicators")?.optJSONArray("quote") ?: return@runCatching null
-      if (quoteArr.length() == 0) return@runCatching null
+      val timestamps = res0.optJSONArray("timestamp") ?: return@runCatching emptyList()
+      val quoteArr = res0.optJSONObject("indicators")?.optJSONArray("quote") ?: return@runCatching emptyList()
+      if (quoteArr.length() == 0) return@runCatching emptyList()
       val quote0 = quoteArr.getJSONObject(0)
-      val closes = quote0.optJSONArray("close")
-      val opens = quote0.optJSONArray("open")
-      val highs = quote0.optJSONArray("high")
-      val lows = quote0.optJSONArray("low")
+      val opens = quote0.optJSONArray("open") ?: return@runCatching emptyList()
+      val highs = quote0.optJSONArray("high") ?: return@runCatching emptyList()
+      val lows = quote0.optJSONArray("low") ?: return@runCatching emptyList()
+      val closes = quote0.optJSONArray("close") ?: return@runCatching emptyList()
 
-      val timestampsMs = List(timestamps.length()) { i ->
-        val tsSec = timestamps.optLong(i, 0L)
-        if (tsSec > 0L) tsSec * 1000L else 0L
+      buildList {
+        for (i in 0 until timestamps.length()) {
+          val tsMs = timestamps.optLong(i, 0L) * 1000L
+          val o = opens.optDouble(i, Double.NaN)
+          val h = highs.optDouble(i, Double.NaN)
+          val l = lows.optDouble(i, Double.NaN)
+          val c = closes.optDouble(i, Double.NaN)
+          if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && tsMs > 0L) {
+            add(OhlcBar(openUsd = o, highUsd = h, lowUsd = l, closeUsd = c, timestampMs = tsMs))
+          }
+        }
       }
-      val closeList = List(timestamps.length()) { i ->
-        closes?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
-      }
-      val openList = List(timestamps.length()) { i ->
-        opens?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
-      }
-      val highList = List(timestamps.length()) { i ->
-        highs?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
-      }
-      val lowList = List(timestamps.length()) { i ->
-        lows?.optDouble(i, Double.NaN)?.takeIf { it.isFinite() }
-      }
-      val meta = res0.optJSONObject("meta")
-      // NEVER use chartPreviousClose (which is the close before the entire 5d/1mo chart range, not previous day close).
-      val metaPrevClose = meta?.optDouble(
-        "previousClose",
-        meta.optDouble("regularMarketPreviousClose", Double.NaN),
-      )?.takeIf { it.isFinite() }
-      val metaDayHigh = meta?.optDouble("regularMarketDayHigh", Double.NaN)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
-      val metaDayLow = meta?.optDouble("regularMarketDayLow", Double.NaN)?.takeIf { it.isFinite() && it in minPrice..maxPrice }
+    }.getOrElse { emptyList() }
 
-      GoldSilverMath.buildWeeklyHistoryFromBars(
-        timestampsMs = timestampsMs,
-        closes = closeList,
-        opens = openList,
-        metaPrevClose = metaPrevClose,
-        minPrice = minPrice,
-        maxPrice = maxPrice,
-        source = tickerSource,
-        isFuturesBasis = isFuturesBasis,
-        minSpanMs = minSpanMs,
-        highs = highList,
-        lows = lowList,
-        filterToMarketOpen = false,
-      )?.let { built ->
-        val resolvedDayHigh = listOfNotNull(built.dayHighUsd, metaDayHigh).maxOrNull()
-        val resolvedDayLow = listOfNotNull(built.dayLowUsd, metaDayLow).minOrNull()
-        built.copy(dayHighUsd = resolvedDayHigh, dayLowUsd = resolvedDayLow)
-      }
-    }.getOrNull()
-
-    fun parseCoinGeckoWeeklyHistory(
-      body: String,
-      symbol: String,
-      source: String,
-      minSpanMs: Long = 6L * 3600_000L,
-    ): WeeklyChartHistory? = runCatching {
-      val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
-      val json = JSONObject(body)
-      val prices = json.optJSONArray("prices") ?: return@runCatching null
-      val timestampsMs = ArrayList<Long>(prices.length())
-      val closeList = ArrayList<Double?>(prices.length())
-      for (i in 0 until prices.length()) {
-        val entry = prices.optJSONArray(i) ?: continue
-        timestampsMs.add(entry.optLong(0, 0L))
-        closeList.add(entry.optDouble(1, Double.NaN).takeIf { it.isFinite() })
-      }
-      GoldSilverMath.buildWeeklyHistoryFromBars(
-        timestampsMs = timestampsMs,
-        closes = closeList,
-        opens = emptyList(),
-        metaPrevClose = null,
-        minPrice = minPrice,
-        maxPrice = maxPrice,
-        source = source,
-        isFuturesBasis = false,
-        minSpanMs = minSpanMs,
-        filterToMarketOpen = true,
-      )
-    }.getOrNull()
-
-    fun parseBinanceKlines(
-      body: String,
-      symbol: String,
-      source: String,
-      minSpanMs: Long = 6L * 3600_000L,
-    ): WeeklyChartHistory? = runCatching {
-      val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+    fun parseBinanceOhlcBars(body: String): List<OhlcBar> = runCatching {
       val arr = JSONArray(body)
-      val timestampsMs = ArrayList<Long>(arr.length())
-      val opens = ArrayList<Double?>(arr.length())
-      val highs = ArrayList<Double?>(arr.length())
-      val lows = ArrayList<Double?>(arr.length())
-      val closes = ArrayList<Double?>(arr.length())
-      for (i in 0 until arr.length()) {
-        val bar = arr.optJSONArray(i) ?: continue
-        val openTimeMs = bar.optLong(0, 0L)
-        val openPx = bar.optString(1).toDoubleOrNull()?.takeIf { it.isFinite() }
-        val highPx = bar.optString(2).toDoubleOrNull()?.takeIf { it.isFinite() }
-        val lowPx = bar.optString(3).toDoubleOrNull()?.takeIf { it.isFinite() }
-        val closePx = bar.optString(4).toDoubleOrNull()?.takeIf { it.isFinite() }
-        timestampsMs.add(openTimeMs)
-        opens.add(openPx)
-        highs.add(highPx)
-        lows.add(lowPx)
-        closes.add(closePx)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val bar = arr.optJSONArray(i) ?: continue
+          val tsMs = bar.optLong(0, 0L)
+          val o = bar.optString(1).toDoubleOrNull() ?: continue
+          val h = bar.optString(2).toDoubleOrNull() ?: continue
+          val l = bar.optString(3).toDoubleOrNull() ?: continue
+          val c = bar.optString(4).toDoubleOrNull() ?: continue
+          if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite()) {
+            add(OhlcBar(openUsd = o, highUsd = h, lowUsd = l, closeUsd = c, timestampMs = tsMs))
+          }
+        }
       }
-      GoldSilverMath.buildWeeklyHistoryFromBars(
-        timestampsMs = timestampsMs,
-        closes = closes,
-        opens = opens,
-        metaPrevClose = null,
-        minPrice = minPrice,
-        maxPrice = maxPrice,
-        source = source,
-        isFuturesBasis = true,
-        minSpanMs = minSpanMs,
-        highs = highs,
-        lows = lows,
-        filterToMarketOpen = true,
-      )
-    }.getOrNull()
+    }.getOrElse { emptyList() }
   }
 
   suspend fun loadCachedSnapshot(): CachedMarketSnapshot = withContext(Dispatchers.IO) {
-    // Prefer DataStore backup, fall back to cacheDir JSON file
     val dsRaw = runCatching { context.calcDataStore.data.first()[priceCacheKey] }.getOrNull()
     val raw = if (!dsRaw.isNullOrBlank()) {
       dsRaw
@@ -790,10 +533,6 @@ class MetalPriceRepository(private val context: Context) {
   private fun encodeCachedSnapshot(c: CachedMarketSnapshot): JSONObject = JSONObject().apply {
     c.goldOzUsd?.takeIf { it.isFinite() }?.let { put("goldOzUsd", it) }
     c.silverOzUsd?.takeIf { it.isFinite() }?.let { put("silverOzUsd", it) }
-    c.goldPrevCloseUsd?.takeIf { it.isFinite() }?.let { put("goldPrevCloseUsd", it) }
-    c.silverPrevCloseUsd?.takeIf { it.isFinite() }?.let { put("silverPrevCloseUsd", it) }
-    c.goldOpenUsd?.takeIf { it.isFinite() }?.let { put("goldOpenUsd", it) }
-    c.silverOpenUsd?.takeIf { it.isFinite() }?.let { put("silverOpenUsd", it) }
     c.usdToIqdApi?.takeIf { it.isFinite() }?.let { put("usdToIqdApi", it) }
     c.goldSource?.let { put("goldSource", it) }
     c.silverSource?.let { put("silverSource", it) }
@@ -804,10 +543,6 @@ class MetalPriceRepository(private val context: Context) {
   private fun decodeCachedSnapshot(o: JSONObject): CachedMarketSnapshot = CachedMarketSnapshot(
     goldOzUsd = o.optDouble("goldOzUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
     silverOzUsd = o.optDouble("silverOzUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-    goldPrevCloseUsd = o.optDouble("goldPrevCloseUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-    silverPrevCloseUsd = o.optDouble("silverPrevCloseUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-    goldOpenUsd = o.optDouble("goldOpenUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-    silverOpenUsd = o.optDouble("silverOpenUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
     usdToIqdApi = o.optDouble("usdToIqdApi", Double.NaN).takeIf { it.isFinite() && it > 100.0 },
     goldSource = o.optString("goldSource").takeIf { it.isNotBlank() },
     silverSource = o.optString("silverSource").takeIf { it.isNotBlank() },
@@ -820,7 +555,6 @@ class MetalPriceRepository(private val context: Context) {
     put("autoSync", s.autoSync)
     put("pollSec", s.pollSec)
     put("chartTimeframe", s.chartTimeframe.name)
-    put("chartBaseline", s.chartBaseline.name)
     put("fxAuto", s.fxAuto)
     put("fxSource", s.fxSource.name)
     put("lastSyncTime", s.lastSyncTime)
@@ -847,11 +581,6 @@ class MetalPriceRepository(private val context: Context) {
 
   private fun encodeMetalState(m: MetalState): JSONObject = JSONObject().apply {
     put("ozInput", m.ozInput)
-    put("prevCloseOzInput", m.prevCloseOzInput)
-    put("prevCloseAuto", m.prevCloseAuto)
-    put("weeklyPrevCloseOzInput", m.weeklyPrevCloseOzInput)
-    put("weeklyPrevCloseAuto", m.weeklyPrevCloseAuto)
-    put("cmpGradeVal", m.cmpGradeVal)
     put("wtInput", m.wtInput)
     put("weightUnit", m.weightUnit.name)
     put("gradeVal", m.gradeVal)
@@ -864,59 +593,23 @@ class MetalPriceRepository(private val context: Context) {
     put("spreadCurrency", m.spreadCurrency.name)
     put("budgetInput", m.budgetInput)
     put("budgetCurrency", m.budgetCurrency.name)
-    put("dayKey", m.dayKey)
-    m.openOz?.takeIf { it.isFinite() }?.let { put("openOz", it) }
-    m.highOz?.takeIf { it.isFinite() }?.let { put("highOz", it) }
-    m.lowOz?.takeIf { it.isFinite() }?.let { put("lowOz", it) }
     m.lastSeenOz?.takeIf { it.isFinite() }?.let { put("lastSeenOz", it) }
     m.marketBidUsd?.takeIf { it.isFinite() }?.let { put("marketBidUsd", it) }
     m.marketAskUsd?.takeIf { it.isFinite() }?.let { put("marketAskUsd", it) }
-    val arr = JSONArray()
-    m.series.forEach { pt ->
-      if (pt.priceUsd.isFinite()) {
-        arr.put(JSONObject().apply {
-          put("p", pt.priceUsd)
-          put("t", pt.timestampMs)
-        })
-      }
-    }
-    put("series", arr)
-    put("weekKey", m.weekKey)
-    m.weeklyOpenOz?.takeIf { it.isFinite() }?.let { put("weeklyOpenOz", it) }
-    m.weeklyPrevCloseOz?.takeIf { it.isFinite() }?.let { put("weeklyPrevCloseOz", it) }
-    m.weeklyHighOz?.takeIf { it.isFinite() }?.let { put("weeklyHighOz", it) }
-    m.weeklyLowOz?.takeIf { it.isFinite() }?.let { put("weeklyLowOz", it) }
-    val weeklyArr = JSONArray()
-    m.weeklySeries.forEach { pt ->
-      if (pt.priceUsd.isFinite()) {
-        weeklyArr.put(JSONObject().apply {
-          put("p", pt.priceUsd)
-          put("t", pt.timestampMs)
-        })
-      }
-    }
-    put("weeklySeries", weeklyArr)
-    put("weeklyHistorySource", m.weeklyHistorySource)
-    put("weeklyHistorySyncedAtMs", m.weeklyHistorySyncedAtMs)
-    val intradayArr = JSONArray()
-    m.intradaySeries.forEach { pt ->
-      if (pt.priceUsd.isFinite()) {
-        intradayArr.put(JSONObject().apply {
-          put("p", pt.priceUsd)
-          put("t", pt.timestampMs)
-        })
-      }
-    }
-    put("intradaySeries", intradayArr)
-    put("intradayHistorySource", m.intradayHistorySource)
-    put("intradayHistorySyncedAtMs", m.intradayHistorySyncedAtMs)
+  }
+
+  private fun decodeTimeframe(raw: String?): ChartTimeframe = when (raw) {
+    "LIVE", "ONE_HOUR", "M15" -> ChartTimeframe.M15
+    "FOUR_HOURS", "H4" -> ChartTimeframe.H4
+    "DAY", "D1" -> ChartTimeframe.D1
+    "WEEK", "W1" -> ChartTimeframe.W1
+    else -> enumValueOr(raw, ChartTimeframe.M15)
   }
 
   private fun decodeState(o: JSONObject): PersistedAppState {
     val active = enumValueOr(o.optString("activeMetal"), MetalType.GOLD)
-    val poll = o.optInt("pollSec", 5).let { if (it == 1 || it == 5) it else 5 }
-    val tf = enumValueOr(o.optString("chartTimeframe"), ChartTimeframe.LIVE)
-    val base = enumValueOr(o.optString("chartBaseline"), ChartBaseline.OPEN)
+    val poll = o.optInt("pollSec", 2).let { if (it in setOf(1, 2, 5)) it else 2 }
+    val tf = decodeTimeframe(o.optString("chartTimeframe"))
     val fxSrc = enumValueOr(o.optString("fxSource"), FxSource.MARKET)
     val fxIn = o.optString("fxInput").ifBlank { "1671" }
 
@@ -949,64 +642,24 @@ class MetalPriceRepository(private val context: Context) {
       autoSync = o.optBoolean("autoSync", true),
       pollSec = poll,
       chartTimeframe = tf,
-      chartBaseline = base,
       fxAuto = o.optBoolean("fxAuto", true),
       fxSource = fxSrc,
       lastSyncTime = o.optString("lastSyncTime", ""),
       fxInput = fxIn,
       fxApiRate = o.optString("fxApiRate", ""),
       gold = o.optJSONObject("gold")?.let { decodeMetalState(it, MetalType.GOLD) }
-        ?: MetalState(cmpGradeVal = MetalType.GOLD.defaultCmpGrade, gradeVal = MetalType.GOLD.defaultGrade),
+        ?: MetalState(gradeVal = MetalType.GOLD.defaultGrade),
       silver = o.optJSONObject("silver")?.let { decodeMetalState(it, MetalType.SILVER) }
-        ?: MetalState(cmpGradeVal = MetalType.SILVER.defaultCmpGrade, gradeVal = MetalType.SILVER.defaultGrade),
+        ?: MetalState(gradeVal = MetalType.SILVER.defaultGrade),
       savedValuations = savedList,
     )
   }
 
   private fun decodeMetalState(o: JSONObject, metal: MetalType): MetalState {
-    val arr = o.optJSONArray("series")
-    val series = buildList {
-      if (arr != null) {
-        for (i in 0 until arr.length()) {
-          val item = arr.optJSONObject(i) ?: continue
-          val p = item.optDouble("p", Double.NaN)
-          val t = item.optLong("t", 0L)
-          if (p.isFinite() && p > 0.0 && t > 0L) add(PricePoint(p, t))
-        }
-      }
-    }
-    val weeklyArr = o.optJSONArray("weeklySeries")
-    val weeklySeries = buildList {
-      if (weeklyArr != null) {
-        for (i in 0 until weeklyArr.length()) {
-          val item = weeklyArr.optJSONObject(i) ?: continue
-          val p = item.optDouble("p", Double.NaN)
-          val t = item.optLong("t", 0L)
-          if (p.isFinite() && p > 0.0 && t > 0L) add(PricePoint(p, t))
-        }
-      }
-    }
-    val intradayArr = o.optJSONArray("intradaySeries")
-    val intradaySeries = buildList {
-      if (intradayArr != null) {
-        for (i in 0 until intradayArr.length()) {
-          val item = intradayArr.optJSONObject(i) ?: continue
-          val p = item.optDouble("p", Double.NaN)
-          val t = item.optLong("t", 0L)
-          if (p.isFinite() && p > 0.0 && t > 0L) add(PricePoint(p, t))
-        }
-      }
-    }
     val allowedGrades = metal.grades.mapTo(HashSet()) { it.value }
-    val rawCmpGrade = o.optString("cmpGradeVal")
     val rawPieceGrade = o.optString("gradeVal")
     return MetalState(
       ozInput = o.optString("ozInput", ""),
-      prevCloseOzInput = o.optString("prevCloseOzInput", ""),
-      prevCloseAuto = o.optBoolean("prevCloseAuto", true),
-      weeklyPrevCloseOzInput = o.optString("weeklyPrevCloseOzInput", ""),
-      weeklyPrevCloseAuto = o.optBoolean("weeklyPrevCloseAuto", true),
-      cmpGradeVal = if (rawCmpGrade in allowedGrades) rawCmpGrade else metal.defaultCmpGrade,
       wtInput = o.optString("wtInput", ""),
       weightUnit = enumValueOr(o.optString("weightUnit"), WeightUnit.GRAM),
       gradeVal = if (rawPieceGrade in allowedGrades) rawPieceGrade else metal.defaultGrade,
@@ -1019,25 +672,9 @@ class MetalPriceRepository(private val context: Context) {
       spreadCurrency = enumValueOr(o.optString("spreadCurrency"), MakingCurrency.USD),
       budgetInput = o.optString("budgetInput", ""),
       budgetCurrency = enumValueOr(o.optString("budgetCurrency"), MakingCurrency.IQD),
-      dayKey = o.optString("dayKey", ""),
-      openOz = o.optDouble("openOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      highOz = o.optDouble("highOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      lowOz = o.optDouble("lowOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       lastSeenOz = o.optDouble("lastSeenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       marketBidUsd = o.optDouble("marketBidUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
       marketAskUsd = o.optDouble("marketAskUsd", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      series = series,
-      weekKey = o.optString("weekKey", ""),
-      weeklyOpenOz = o.optDouble("weeklyOpenOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      weeklyPrevCloseOz = o.optDouble("weeklyPrevCloseOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      weeklyHighOz = o.optDouble("weeklyHighOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      weeklyLowOz = o.optDouble("weeklyLowOz", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
-      weeklySeries = weeklySeries,
-      weeklyHistorySource = o.optString("weeklyHistorySource", ""),
-      weeklyHistorySyncedAtMs = o.optLong("weeklyHistorySyncedAtMs", 0L),
-      intradaySeries = intradaySeries,
-      intradayHistorySource = o.optString("intradayHistorySource", ""),
-      intradayHistorySyncedAtMs = o.optLong("intradayHistorySyncedAtMs", 0L),
     )
   }
 

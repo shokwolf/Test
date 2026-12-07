@@ -776,52 +776,24 @@ fun GramRatesTableCard(
               modifier = Modifier.weight(1f),
             )
 
-            Column(
+            Text(
+              text = row.usdPerGramText,
+              style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+              color = palette.textPrimary,
+              fontWeight = if (isHot || isSelected) FontWeight.Bold else FontWeight.Normal,
+              textAlign = TextAlign.Center,
               modifier = Modifier.weight(1.2f),
-              horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            )
+
+            if (hasFx) {
               Text(
-                text = row.usdPerGramText,
+                text = row.iqdPerGramText,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 color = palette.textPrimary,
                 fontWeight = if (isHot || isSelected) FontWeight.Bold else FontWeight.Normal,
-              )
-              row.usdDeltaText?.let { dt ->
-                Text(
-                  text = dt,
-                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
-                  color = when {
-                    row.usdDeltaSign > 0 -> TrendUp
-                    row.usdDeltaSign < 0 -> TrendDown
-                    else -> palette.textMuted
-                  },
-                )
-              }
-            }
-
-            if (hasFx) {
-              Column(
+                textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1.3f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                Text(
-                  text = row.iqdPerGramText,
-                  style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
-                  color = palette.textPrimary,
-                  fontWeight = if (isHot || isSelected) FontWeight.Bold else FontWeight.Normal,
-                )
-                row.iqdDeltaText?.let { dt ->
-                  Text(
-                    text = dt,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
-                    color = when {
-                      row.iqdDeltaSign > 0 -> TrendUp
-                      row.iqdDeltaSign < 0 -> TrendDown
-                      else -> palette.textMuted
-                    },
-                  )
-                }
-              }
+              )
             }
           }
         }

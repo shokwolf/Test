@@ -36,13 +36,25 @@
     }
   };
 
+  const TIMEFRAMES = {
+    M1: { label: "1د", tvInterval: "1", binance: "1m", cgDays: "1", title: "دقيقة واحدة (1m)" },
+    M5: { label: "5د", tvInterval: "5", binance: "5m", cgDays: "1", title: "5 دقائق (5m)" },
+    M15: { label: "15د", tvInterval: "15", binance: "15m", cgDays: "1", title: "15 دقيقة (15m)" },
+    H1: { label: "1س", tvInterval: "60", binance: "1h", cgDays: "7", title: "ساعة واحدة (1h)" },
+    H4: { label: "4س", tvInterval: "240", binance: "4h", cgDays: "14", title: "4 ساعات (4h)" },
+    D1: { label: "يومي", tvInterval: "D", binance: "1d", cgDays: "30", title: "يومي (1D)" },
+    W1: { label: "أسبوعي", tvInterval: "W", binance: "1w", cgDays: "90", title: "أسبوعي (1W)" },
+    MO1: { label: "شهري", tvInterval: "M", binance: "1M", cgDays: "180", title: "شهري (1M)" }
+  };
+
   const METALS = {
     GOLD: {
       symbol: "XAU",
+      tvSymbol: "OANDA:XAUUSD",
       arabicName: "الذهب",
       ozLabel: "سعر أونصة الذهب بالدولار",
       tableTitle: "سعر الغرام لكل عيار",
-      tableHint: "العيارات المعتمدة (24 و22 و21 و18 و9) مع الفارق مقابل الإغلاق السابق. اضغط على أي عيار لفتحه في الحاسبة.",
+      tableHint: "عيارات الذهب المعتمدة (24، 22، 21، 18، 9) بالدولار والدينار العراقي. اضغط على أي عيار لفتحه في الحاسبة.",
       gradeCol: "العيار",
       pieceTitle: "قيمة قطعة ذهب",
       gradeLabel: "العيار",
@@ -51,6 +63,8 @@
       defaultGrade: "21",
       decimals: 2,
       thresh: 0.005,
+      bgHex: "#050E1E",
+      surfaceHex: "#0B1A34",
       grades: [24, 22, 21, 18, 9].map((k) => {
         const pct = ((k / 24) * 100).toFixed(1);
         return {
@@ -72,10 +86,11 @@
     },
     SILVER: {
       symbol: "XAG",
+      tvSymbol: "OANDA:XAGUSD",
       arabicName: "الفضة",
       ozLabel: "سعر أونصة الفضة بالدولار",
       tableTitle: "سعر الغرام حسب النقاوة",
-      tableHint: "العيارات المعتمدة (999.9 و999 و925 و900 و800) مع الفارق مقابل الإغلاق السابق. اضغط على أي نقاوة لفتحها في الحاسبة.",
+      tableHint: "عيارات الفضة الخمسة المعتمدة (999.9، 999، 925، 900، 800) بالدولار والدينار. اضغط على أي نقاوة لفتحها في الحاسبة.",
       gradeCol: "النقاوة",
       pieceTitle: "قيمة قطعة / سبيكة فضة",
       gradeLabel: "درجة النقاوة",
@@ -84,6 +99,8 @@
       defaultGrade: "925",
       decimals: 3,
       thresh: 0.0005,
+      bgHex: "#040D1C",
+      surfaceHex: "#0A1B36",
       grades: [
         { value: "999.9", label: "999.9", shortOpt: "نقاوة 999.9", optionLabel: "999.9 — سبائك فائقة النقاء", purity: 0.9999, hot: true },
         { value: "999", label: "999", shortOpt: "نقاوة 999", optionLabel: "999 — فضة خالصة (Fine)", purity: 0.999, hot: true },
@@ -105,11 +122,6 @@
     const def = METALS[metalKey].defaultGrade;
     return {
       ozInput: "",
-      prevCloseOzInput: "",
-      prevCloseAuto: true,
-      weeklyPrevCloseOzInput: "",
-      weeklyPrevCloseAuto: true,
-      cmpGradeVal: def,
       wtInput: "",
       weightUnit: "GRAM",
       gradeVal: def,
@@ -122,36 +134,18 @@
       spreadCurrency: "USD",
       budgetInput: "",
       budgetCurrency: "IQD",
-      dayKey: "",
-      openOz: null,
-      highOz: null,
-      lowOz: null,
       lastSeenOz: null,
       marketBidUsd: null,
-      marketAskUsd: null,
-      series: [],
-      weekKey: "",
-      weeklyOpenOz: null,
-      weeklyPrevCloseOz: null,
-      weeklyHighOz: null,
-      weeklyLowOz: null,
-      weeklySeries: [],
-      weeklyHistorySource: "",
-      weeklyHistorySyncedAtMs: 0,
-      intradaySeries: [],
-      intradayHistorySource: "",
-      intradayHistorySyncedAtMs: 0
+      marketAskUsd: null
     };
   }
 
   let appState = {
     activeMetal: "GOLD",
     activeHubTab: "PIECE",
-    perfScope: "BOTH",
     autoSync: true,
-    pollSec: 5,
-    chartTimeframe: "LIVE",
-    chartBaseline: "OPEN",
+    pollSec: 2,
+    chartTimeframe: "M15",
     fxAuto: true,
     fxSource: "MARKET",
     lastSyncTime: "",
@@ -165,10 +159,6 @@
   let cachedSnapshot = {
     goldOzUsd: null,
     silverOzUsd: null,
-    goldPrevCloseUsd: null,
-    silverPrevCloseUsd: null,
-    goldOpenUsd: null,
-    silverOpenUsd: null,
     usdToIqdApi: null,
     goldSource: null,
     silverSource: null,
@@ -176,17 +166,23 @@
     fetchedAtFormatted: ""
   };
 
+  let ohlcState = {
+    GOLD: { bar: null, source: "", tfKey: "" },
+    SILVER: { bar: null, source: "", tfKey: "" }
+  };
+
   let isOnline = navigator.onLine !== false;
   let isFetchingNow = false;
-  let isFetchingHistory = false;
+  let isFetchingOhlc = false;
+  let isFullscreenChart = false;
   let lastGoldPrice = null;
   let lastSilverPrice = null;
   let lastFxFetchMs = 0;
-  let lastHistoryFetchMs = 0;
-  let hoveredIndex = null;
-  let lastRenderedChartPoints = [];
+  let lastTvKey = "";
+  let lastFullscreenTvKey = "";
   let pollTimer = null;
   let toastTimer = null;
+  let tvWaitTimer = null;
 
   // --- Utilities ---
   function normalizeDigits(str) {
@@ -271,25 +267,6 @@
     return hasSubCent(price) ? 3 : 2;
   }
 
-  function getTradingSessionKey(nowMs = Date.now()) {
-    const d = new Date(nowMs + 2 * 3600_000);
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(d.getUTCDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  }
-
-  function getActiveTradingSessionKey(nowMs = Date.now()) {
-    const d = new Date(nowMs + 2 * 3600_000);
-    const utcDay = d.getUTCDay(); // 0=Sun .. 6=Sat
-    if (utcDay === 6) d.setUTCDate(d.getUTCDate() - 1);
-    else if (utcDay === 0) d.setUTCDate(d.getUTCDate() - 2);
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(d.getUTCDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  }
-
   function isMarketOpenAt(nowMs) {
     const d = new Date(nowMs);
     const dow = d.getUTCDay();
@@ -298,27 +275,16 @@
     return (dow >= 1 && dow <= 4) || (dow === 0 && mins >= rollover) || (dow === 5 && mins < rollover);
   }
 
-  function getWeeklySessionKey(nowMs = Date.now()) {
-    const d = new Date(nowMs + 2 * 3600_000);
-    const utcDay = d.getUTCDay(); // 0=Sun..6=Sat
-    const daysSinceMon = (utcDay + 6) % 7;
-    d.setUTCDate(d.getUTCDate() - daysSinceMon);
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(d.getUTCDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  }
-
   function getMarketSessionInfo(nowMs = Date.now()) {
     const d = new Date(nowMs);
     const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
     const rollover = 22 * 60;
     const open = isMarketOpenAt(nowMs);
-    let phase = "تصفية الجلسة الأمريكية (ما قبل الإغلاق اليومي)";
+    let phase = "تصفية الجلسة الأمريكية";
     if (!open) phase = "عطلة نهاية الأسبوع للبورصة العالمية";
-    else if (mins >= rollover || mins < 7 * 60) phase = "جلسة آسيا / أوقيانوسيا (سيدني وطوكيو)";
+    else if (mins >= rollover || mins < 7 * 60) phase = "جلسة آسيا / أوقيانوسيا";
     else if (mins < 13 * 60) phase = "جلسة لندن / أوروبا";
-    else if (mins < 21 * 60) phase = "جلسة نيويورك / أمريكا (ذروة السيولة)";
+    else if (mins < 21 * 60) phase = "جلسة نيويورك / أمريكا";
 
     const baghdadClock = new Intl.DateTimeFormat("ar-IQ", {
       timeZone: "Asia/Baghdad",
@@ -332,7 +298,7 @@
       isOpen: open,
       badgeText: open ? "السوق مفتوح" : "السوق مغلق",
       phase,
-      iraqClockText: `${baghdadClock} • بغداد (+03)`
+      iraqClockText: `${baghdadClock} • بغداد`
     };
   }
 
@@ -342,16 +308,6 @@
       hour: "2-digit",
       minute: "2-digit",
       ...(withSec ? { second: "2-digit" } : {}),
-      hour12: true
-    }).format(new Date(ms));
-  }
-
-  function formatBaghdadDayClock(ms) {
-    return new Intl.DateTimeFormat("ar-IQ", {
-      timeZone: "Asia/Baghdad",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
       hour12: true
     }).format(new Date(ms));
   }
@@ -391,6 +347,23 @@
     return days <= 10 ? `منذ ${days} أيام` : `منذ ${days} يوماً`;
   }
 
+  function migrateTimeframe(tf) {
+    if (TIMEFRAMES[tf]) return tf;
+    switch (tf) {
+      case "LIVE":
+      case "ONE_HOUR":
+        return "M15";
+      case "FOUR_HOURS":
+        return "H4";
+      case "DAY":
+        return "D1";
+      case "WEEK":
+        return "W1";
+      default:
+        return "M15";
+    }
+  }
+
   // --- Persistence ---
   function saveToStorage() {
     try {
@@ -413,6 +386,8 @@
           appState = {
             ...appState,
             ...parsed,
+            pollSec: [1, 2, 5].includes(Number(parsed.pollSec)) ? Number(parsed.pollSec) : 2,
+            chartTimeframe: migrateTimeframe(parsed.chartTimeframe),
             GOLD: { ...defaultMetalState("GOLD"), ...(parsed.GOLD || {}) },
             SILVER: { ...defaultMetalState("SILVER"), ...(parsed.SILVER || {}) },
             savedValuations: Array.isArray(parsed.savedValuations) ? parsed.savedValuations : []
@@ -420,8 +395,6 @@
           ["GOLD", "SILVER"].forEach((k) => {
             const validGrades = new Set(METALS[k].grades.map((g) => g.value));
             if (!validGrades.has(appState[k].gradeVal)) appState[k].gradeVal = METALS[k].defaultGrade;
-            if (!validGrades.has(appState[k].cmpGradeVal)) appState[k].cmpGradeVal = METALS[k].defaultGrade;
-            delete appState[k].taxInput;
           });
           if (!["PIECE", "BUDGET", "TABLE", "RATES"].includes(appState.activeHubTab)) {
             appState.activeHubTab = "PIECE";
@@ -437,433 +410,15 @@
       }
       if (!parsePositive(appState.GOLD.ozInput) && cachedSnapshot.goldOzUsd) {
         appState.GOLD.ozInput = cachedSnapshot.goldOzUsd.toFixed(2);
-        appState.GOLD.openOz = appState.GOLD.openOz || cachedSnapshot.goldOpenUsd || cachedSnapshot.goldOzUsd;
-        if (!appState.GOLD.prevCloseOzInput && cachedSnapshot.goldPrevCloseUsd) {
-          appState.GOLD.prevCloseOzInput = cachedSnapshot.goldPrevCloseUsd.toFixed(2);
-        }
       }
       if (!parsePositive(appState.SILVER.ozInput) && cachedSnapshot.silverOzUsd) {
         appState.SILVER.ozInput = cachedSnapshot.silverOzUsd.toFixed(silverOzDecimals(cachedSnapshot.silverOzUsd));
-        appState.SILVER.openOz = appState.SILVER.openOz || cachedSnapshot.silverOpenUsd || cachedSnapshot.silverOzUsd;
-        if (!appState.SILVER.prevCloseOzInput && cachedSnapshot.silverPrevCloseUsd) {
-          appState.SILVER.prevCloseOzInput = cachedSnapshot.silverPrevCloseUsd.toFixed(silverOzDecimals(cachedSnapshot.silverPrevCloseUsd));
-        }
       }
     } catch (_) {}
   }
 
-  // --- Market Math & History ---
-  function extractPriorDayClose(intradaySeries, currentDayKey) {
-    if (!intradaySeries || !intradaySeries.length) return null;
-    const refDay = currentDayKey || getActiveTradingSessionKey(intradaySeries[intradaySeries.length - 1].timestampMs);
-    for (let i = intradaySeries.length - 1; i >= 0; i--) {
-      const pt = intradaySeries[i];
-      if (Number.isFinite(pt.priceUsd) && pt.priceUsd > 0 && getActiveTradingSessionKey(pt.timestampMs) < refDay) {
-        return pt.priceUsd;
-      }
-    }
-    return null;
-  }
-
-  function effectiveOpenOz(ms) {
-    if (Number.isFinite(ms.openOz) && ms.openOz > 0) return ms.openOz;
-    if (ms.dayKey && ms.intradaySeries) {
-      const match = ms.intradaySeries.find(
-        (p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getActiveTradingSessionKey(p.timestampMs) === ms.dayKey
-      );
-      if (match) return match.priceUsd;
-    }
-    return parsePositive(ms.ozInput);
-  }
-
-  function effectivePrevCloseOz(ms) {
-    const parsed = parsePositive(ms.prevCloseOzInput);
-    if (!ms.prevCloseAuto && parsed) return parsed;
-    const prior = extractPriorDayClose(ms.intradaySeries, ms.dayKey || null);
-    if (parsed) {
-      if (ms.prevCloseAuto && prior && ms.openOz && Math.abs(parsed - ms.openOz) < 0.01 && Math.abs(prior - ms.openOz) >= 0.01) {
-        return prior;
-      }
-      return parsed;
-    }
-    return prior || (Number.isFinite(ms.openOz) && ms.openOz > 0 ? ms.openOz : null) || parsePositive(ms.ozInput);
-  }
-
-  function effectiveWeeklyOpenOz(ms) {
-    if (Number.isFinite(ms.weeklyOpenOz) && ms.weeklyOpenOz > 0) return ms.weeklyOpenOz;
-    const wk = ms.weekKey || (ms.weeklySeries?.length ? getWeeklySessionKey(ms.weeklySeries[ms.weeklySeries.length - 1].timestampMs) : "");
-    if (wk && ms.weeklySeries?.length) {
-      const m = ms.weeklySeries.find((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getWeeklySessionKey(p.timestampMs) === wk);
-      if (m) return m.priceUsd;
-    }
-    const firstValid = (ms.weeklySeries || []).find((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0);
-    return firstValid ? firstValid.priceUsd : effectiveOpenOz(ms);
-  }
-
-  function effectiveWeeklyPrevCloseOz(ms) {
-    const parsedManual = parsePositive(ms.weeklyPrevCloseOzInput);
-    if (!ms.weeklyPrevCloseAuto && parsedManual) return parsedManual;
-    const wk = ms.weekKey || (ms.weeklySeries?.length ? getWeeklySessionKey(ms.weeklySeries[ms.weeklySeries.length - 1].timestampMs) : "");
-    if (wk && ms.weeklySeries?.length) {
-      for (let i = ms.weeklySeries.length - 1; i >= 0; i--) {
-        const pt = ms.weeklySeries[i];
-        if (Number.isFinite(pt.priceUsd) && pt.priceUsd > 0 && getWeeklySessionKey(pt.timestampMs) < wk) {
-          return pt.priceUsd;
-        }
-      }
-    }
-    if (Number.isFinite(ms.weeklyPrevCloseOz) && ms.weeklyPrevCloseOz > 0) return ms.weeklyPrevCloseOz;
-    return parsedManual;
-  }
-
-  function recordPricePoint(ms, price, apiPrevClose = null, apiOpen = null, nowMs = Date.now(), bidUsd = null, askUsd = null) {
-    if (!Number.isFinite(price) || price <= 0) return ms;
-    const sessionKey = getActiveTradingSessionKey(nowMs);
-    const marketOpen = isMarketOpenAt(nowMs);
-    const updated = { ...ms };
-    const isForwardDayAdvance = Boolean(updated.dayKey && updated.dayKey < sessionKey);
-    const isHealingWeekendKey = Boolean(updated.dayKey && updated.dayKey > sessionKey);
-    const isNewDay = updated.dayKey !== sessionKey || !Number.isFinite(updated.openOz);
-    const dec = price < 200 ? 3 : 2;
-    const thresh = price < 200 ? 0.0005 : 0.005;
-
-    if (isNewDay) {
-      if (isHealingWeekendKey) {
-        const activeDayBars = (updated.intradaySeries || []).filter(
-          (p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && getActiveTradingSessionKey(p.timestampMs) === sessionKey
-        );
-        const healedOpen = activeDayBars.length
-          ? activeDayBars[0].priceUsd
-          : (apiOpen && apiOpen > 0 ? apiOpen : updated.openOz || price);
-        const dayVals = activeDayBars.map((p) => p.priceUsd);
-        const healedHigh = Math.max(healedOpen, price, ...(dayVals.length ? dayVals : [price]));
-        const healedLow = Math.min(healedOpen, price, ...(dayVals.length ? dayVals : [price]));
-        const prior = extractPriorDayClose(updated.intradaySeries, sessionKey);
-        if (updated.prevCloseAuto && prior) {
-          updated.prevCloseOzInput = prior.toFixed(prior < 200 ? 3 : 2);
-        }
-        updated.dayKey = sessionKey;
-        updated.openOz = healedOpen;
-        updated.highOz = healedHigh;
-        updated.lowOz = healedLow;
-      } else {
-        if (isForwardDayAdvance && updated.prevCloseAuto && updated.lastSeenOz > 0) {
-          updated.prevCloseOzInput = updated.lastSeenOz.toFixed(updated.lastSeenOz < 200 ? 3 : 2);
-        }
-        const openVal = apiOpen && apiOpen > 0 ? apiOpen : price;
-        updated.dayKey = sessionKey;
-        updated.openOz = openVal;
-        updated.highOz = Math.max(openVal, price);
-        updated.lowOz = Math.min(openVal, price);
-        if (isForwardDayAdvance) updated.series = [];
-      }
-    } else {
-      const firstSeriesPrice = updated.series.length ? updated.series[0].priceUsd : null;
-      const openWasGuessed = firstSeriesPrice === null || Math.abs(updated.openOz - firstSeriesPrice) < 0.01;
-      const apiOpenSane = apiOpen && apiOpen > 0 && Math.abs(apiOpen - price) / price < 0.2;
-      const openVal = apiOpenSane && (updated.series.length <= 2 || openWasGuessed) ? apiOpen : updated.openOz;
-      updated.openOz = openVal;
-      updated.highOz = Math.max(updated.highOz || price, price, openVal);
-      updated.lowOz = Math.min(updated.lowOz || price, price, openVal);
-    }
-
-    if (updated.prevCloseAuto) {
-      const prior = extractPriorDayClose(updated.intradaySeries, sessionKey);
-      if (apiPrevClose && apiPrevClose > 0) {
-        updated.prevCloseOzInput = apiPrevClose.toFixed(dec);
-      } else if (prior) {
-        const curPrev = parsePositive(updated.prevCloseOzInput);
-        if (!curPrev || (updated.openOz && Math.abs(curPrev - updated.openOz) < 0.01 && Math.abs(prior - updated.openOz) >= 0.01)) {
-          updated.prevCloseOzInput = prior.toFixed(dec);
-        }
-      } else if (!parsePositive(updated.prevCloseOzInput)) {
-        updated.prevCloseOzInput = (updated.openOz || price).toFixed(dec);
-      }
-    }
-
-    const lastPt = updated.series[updated.series.length - 1];
-    if (!lastPt || Math.abs(lastPt.priceUsd - price) >= thresh || (marketOpen && nowMs - lastPt.timestampMs >= 3500)) {
-      updated.series = [...updated.series.slice(-259), { priceUsd: roundTo(price, dec), timestampMs: nowMs }];
-    }
-
-    const weekKey = getWeeklySessionKey(nowMs);
-    const hasHist = updated.weeklyHistorySyncedAtMs > 0 || (updated.weeklySeries && updated.weeklySeries.length >= 6);
-    const rollingCutoff = nowMs - 14 * 86400_000;
-    const weekRolledOver = Boolean(updated.weekKey && updated.weekKey < weekKey);
-    const isNewWeekNoHist = !hasHist && updated.weekKey && updated.weekKey !== weekKey;
-    const baseWeekly = isNewWeekNoHist
-      ? []
-      : !updated.weekKey && !updated.weeklySeries.length
-        ? updated.series.filter((p) => p.timestampMs >= rollingCutoff)
-        : (updated.weeklySeries || []).filter((p) => p.timestampMs >= rollingCutoff);
-
-    if (weekRolledOver || isNewWeekNoHist) {
-      updated.weeklyOpenOz = updated.openOz || price;
-      updated.weeklyPrevCloseOz = updated.lastSeenOz || updated.weeklyPrevCloseOz;
-      if (updated.weeklyPrevCloseAuto && updated.weeklyPrevCloseOz) {
-        updated.weeklyPrevCloseOzInput = updated.weeklyPrevCloseOz.toFixed(dec);
-      }
-    } else if (!updated.weeklyOpenOz) {
-      const wkBar = baseWeekly.find((p) => getWeeklySessionKey(p.timestampMs) === weekKey);
-      updated.weeklyOpenOz = (wkBar ? wkBar.priceUsd : baseWeekly[0]?.priceUsd) || updated.openOz || price;
-    }
-    updated.weekKey = weekKey;
-
-    updated.weeklyHighOz = (weekRolledOver || isNewWeekNoHist)
-      ? Math.max(updated.weeklyOpenOz, price)
-      : Math.max(updated.weeklyHighOz || price, price, updated.weeklyOpenOz);
-    updated.weeklyLowOz = (weekRolledOver || isNewWeekNoHist)
-      ? Math.min(updated.weeklyOpenOz, price)
-      : Math.min(updated.weeklyLowOz || price, price, updated.weeklyOpenOz);
-
-    if (Number.isFinite(bidUsd) && bidUsd > 0) updated.marketBidUsd = bidUsd;
-    if (Number.isFinite(askUsd) && askUsd > 0) updated.marketAskUsd = askUsd;
-
-    const lastWeekly = baseWeekly[baseWeekly.length - 1];
-    const minInterval = baseWeekly.length > 180 ? 300_000 : 60_000;
-    const priceChanged = !lastWeekly || Math.abs(price - lastWeekly.priceUsd) >= thresh;
-    if ((marketOpen || !baseWeekly.length) && (!lastWeekly || (priceChanged && nowMs - lastWeekly.timestampMs >= minInterval) || (!hasHist && marketOpen && nowMs - lastWeekly.timestampMs >= 15 * 60_000))) {
-      updated.weeklySeries = [...baseWeekly.slice(-419), { priceUsd: roundTo(price, dec), timestampMs: nowMs }];
-    } else {
-      updated.weeklySeries = baseWeekly;
-    }
-
-    const intraCutoff = nowMs - 84 * 3600_000;
-    const baseIntra = (updated.intradaySeries || []).filter((p) => p.timestampMs >= intraCutoff);
-    const lastIntra = baseIntra[baseIntra.length - 1];
-    const intraChanged = !lastIntra || Math.abs(price - lastIntra.priceUsd) >= thresh;
-    if ((marketOpen || !baseIntra.length) && (!lastIntra || (intraChanged && nowMs - lastIntra.timestampMs >= 45_000) || (marketOpen && nowMs - lastIntra.timestampMs >= 5 * 60_000))) {
-      updated.intradaySeries = [...baseIntra.slice(-449), { priceUsd: roundTo(price, dec), timestampMs: nowMs }];
-    } else {
-      updated.intradaySeries = baseIntra;
-    }
-
-    updated.lastSeenOz = price;
-    return updated;
-  }
-
-  function mergeHistory(ms, bars, source, isWeekly, scaleToSpot, nowMs = Date.now(), filterToMarketOpen = true) {
-    const clean = bars
-      .filter((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && p.timestampMs > 0 && (!filterToMarketOpen || isMarketOpenAt(p.timestampMs)))
-      .sort((a, b) => a.timestampMs - b.timestampMs);
-    if (clean.length < 4) return ms;
-
-    const lastTs = clean[clean.length - 1].timestampMs;
-    const lastDayKey = getActiveTradingSessionKey(lastTs);
-    let sliced;
-    if (isWeekly) {
-      sliced = clean.filter((p) => p.timestampMs >= lastTs - 14 * 86400_000);
-    } else {
-      const s36 = clean.filter((p) => p.timestampMs >= lastTs - 36 * 3600_000);
-      const hasPrior = s36.some((p) => getActiveTradingSessionKey(p.timestampMs) < lastDayKey);
-      sliced = hasPrior ? s36 : clean.filter((p) => p.timestampMs >= lastTs - 84 * 3600_000);
-    }
-    const windowed = sliced.length >= 6 ? sliced : clean.slice(-120);
-    const lastP = windowed[windowed.length - 1].priceUsd;
-    const spotRef = scaleToSpot || parsePositive(ms.ozInput);
-    const rawRatio = spotRef && lastP > 0 ? spotRef / lastP : 1;
-    const scale = rawRatio >= 0.94 && rawRatio <= 1.06 ? rawRatio : 1;
-    const dec = (spotRef || lastP) < 200 ? 3 : 2;
-    const scaledBars = windowed.map((p) => ({
-      priceUsd: roundTo(p.priceUsd * scale, dec),
-      openUsd: Number.isFinite(p.openUsd) && p.openUsd > 0 ? roundTo(p.openUsd * scale, dec) : null,
-      highUsd: Number.isFinite(p.highUsd) && p.highUsd > 0 ? roundTo(p.highUsd * scale, dec) : null,
-      lowUsd: Number.isFinite(p.lowUsd) && p.lowUsd > 0 ? roundTo(p.lowUsd * scale, dec) : null,
-      timestampMs: p.timestampMs
-    }));
-    const marketOpenNow = isMarketOpenAt(nowMs);
-    if (spotRef && marketOpenNow && nowMs > scaledBars[scaledBars.length - 1].timestampMs + 45_000) {
-      const diffPct = Math.abs(spotRef - scaledBars[scaledBars.length - 1].priceUsd) / scaledBars[scaledBars.length - 1].priceUsd;
-      if (diffPct < 0.12) {
-        scaledBars.push({ priceUsd: roundTo(spotRef, dec), openUsd: null, highUsd: null, lowUsd: null, timestampMs: nowMs });
-      }
-    }
-
-    const scaledPts = scaledBars.map((p) => ({ priceUsd: p.priceUsd, timestampMs: p.timestampMs }));
-    const updated = { ...ms };
-    if (isWeekly) {
-      updated.weeklySeries = scaledPts;
-      updated.weeklyHistorySource = source;
-      updated.weeklyHistorySyncedAtMs = nowMs;
-      const wk = getWeeklySessionKey(scaledBars[scaledBars.length - 1].timestampMs);
-      const weekRolled = Boolean(ms.weekKey && ms.weekKey !== wk);
-      updated.weekKey = wk;
-      const curBars = scaledBars.filter((p) => getWeeklySessionKey(p.timestampMs) === wk);
-      const priorBars = scaledBars.filter((p) => getWeeklySessionKey(p.timestampMs) < wk);
-      const wkSourceBars = curBars.length ? curBars : scaledBars;
-      updated.weeklyOpenOz = wkSourceBars[0].openUsd || wkSourceBars[0].priceUsd;
-      if (priorBars.length) {
-        updated.weeklyPrevCloseOz = priorBars[priorBars.length - 1].priceUsd;
-      } else if (weekRolled) {
-        updated.weeklyPrevCloseOz = null;
-      }
-      if (updated.weeklyPrevCloseAuto && updated.weeklyPrevCloseOz) {
-        updated.weeklyPrevCloseOzInput = updated.weeklyPrevCloseOz.toFixed(dec);
-      }
-      const wHi = Math.max(...wkSourceBars.map((p) => p.highUsd || p.priceUsd));
-      const wLo = Math.min(...wkSourceBars.map((p) => p.lowUsd || p.priceUsd));
-      updated.weeklyHighOz = (weekRolled || !ms.weekKey) ? wHi : Math.max(updated.weeklyHighOz || wHi, wHi);
-      updated.weeklyLowOz = (weekRolled || !ms.weekKey) ? wLo : (updated.weeklyLowOz ? Math.min(updated.weeklyLowOz, wLo) : wLo);
-    } else {
-      updated.intradaySeries = scaledPts;
-      updated.intradayHistorySource = source;
-      updated.intradayHistorySyncedAtMs = nowMs;
-      const latestDay = getActiveTradingSessionKey(scaledBars[scaledBars.length - 1].timestampMs);
-      const dayRolled = Boolean(ms.dayKey && ms.dayKey !== latestDay);
-      updated.dayKey = latestDay;
-      const dayBars = scaledBars.filter((p) => getActiveTradingSessionKey(p.timestampMs) === latestDay);
-      const priorClose = extractPriorDayClose(scaledPts, latestDay);
-      if (dayBars.length) {
-        const hi = Math.max(...dayBars.map((p) => p.highUsd || p.priceUsd));
-        const lo = Math.min(...dayBars.map((p) => p.lowUsd || p.priceUsd));
-        const dayOpen = dayBars[0].openUsd || dayBars[0].priceUsd;
-        updated.highOz = (dayRolled || !ms.dayKey) ? hi : Math.max(updated.highOz || hi, hi);
-        updated.lowOz = (dayRolled || !ms.dayKey) ? lo : Math.min(updated.lowOz || lo, lo);
-        if (dayRolled || !updated.openOz || updated.series.length <= 2) {
-          updated.openOz = dayOpen;
-        }
-      }
-      if (updated.prevCloseAuto && priorClose) {
-        updated.prevCloseOzInput = priorClose.toFixed(dec);
-      }
-    }
-    return updated;
-  }
-
-  function selectChartPoints(tf, ms, curPrice, nowMs = Date.now()) {
-    const marketOpen = isMarketOpenAt(nowMs);
-    const dec = (curPrice || 1000) < 200 ? 3 : 2;
-    const thresh = (curPrice || 1000) < 200 ? 0.0005 : 0.005;
-
-    function withTip(base, allowClosedGap) {
-      if (!curPrice || !Number.isFinite(curPrice) || curPrice <= 0) return base;
-      if (!base.length) {
-        const anchor = ms.openOz && ms.openOz > 0 ? ms.openOz : curPrice;
-        return [
-          { priceUsd: anchor, timestampMs: nowMs - 1000 },
-          { priceUsd: roundTo(curPrice, dec), timestampMs: nowMs }
-        ];
-      }
-      const last = base[base.length - 1];
-      const diffEnough = Math.abs(curPrice - last.priceUsd) >= thresh;
-      const sane = last.priceUsd > 0 && Math.abs(curPrice - last.priceUsd) / last.priceUsd < 0.12;
-      const canAppend = allowClosedGap || (marketOpen && nowMs - last.timestampMs <= 3 * 3600_000);
-      if (nowMs > last.timestampMs && diffEnough && sane && canAppend) {
-        return [...base, { priceUsd: roundTo(curPrice, dec), timestampMs: nowMs }];
-      }
-      return base;
-    }
-
-    let pts;
-    if (tf === "LIVE") {
-      pts = withTip((ms.series || []).slice(-45), true);
-    } else if (tf === "WEEK") {
-      const base = (ms.weeklySeries && ms.weeklySeries.length) ? ms.weeklySeries : (ms.series || []);
-      const tipped = withTip(base, false);
-      const endMs = tipped.length ? tipped[tipped.length - 1].timestampMs : nowMs;
-      const latestWk = getWeeklySessionKey(endMs);
-      const activeWkPts = tipped.filter((p) => getWeeklySessionKey(p.timestampMs) === latestWk);
-      if (activeWkPts.length >= 6) pts = activeWkPts;
-      else {
-        const r7 = tipped.filter((p) => p.timestampMs >= endMs - 7 * 86400_000);
-        pts = r7.length >= 2 ? r7 : tipped;
-      }
-    } else {
-      const baseHist = (ms.intradaySeries && ms.intradaySeries.length)
-        ? ms.intradaySeries
-        : ((ms.weeklySeries && ms.weeklySeries.length) ? ms.weeklySeries : (ms.series || []));
-      const lastTs = baseHist.length ? baseHist[baseHist.length - 1].timestampMs : 0;
-      const extraLive = (baseHist !== ms.series && marketOpen)
-        ? (ms.series || []).filter((p) => p.timestampMs > lastTs + 45_000 && isMarketOpenAt(p.timestampMs))
-        : [];
-      const combined = withTip([...baseHist, ...extraLive], baseHist === ms.series);
-      const endMs = combined.length ? combined[combined.length - 1].timestampMs : nowMs;
-      if (tf === "ONE_HOUR") {
-        const recent = combined.filter((p) => p.timestampMs >= endMs - 3600_000);
-        pts = recent.length >= 2 ? recent : combined.slice(-12);
-      } else if (tf === "FOUR_HOURS") {
-        const recent = combined.filter((p) => p.timestampMs >= endMs - 4 * 3600_000);
-        pts = recent.length >= 2 ? recent : combined.slice(-48);
-      } else {
-        const targetDay = getActiveTradingSessionKey(endMs);
-        const dayPts = combined.filter((p) => getActiveTradingSessionKey(p.timestampMs) === targetDay);
-        if (dayPts.length >= 6) pts = dayPts;
-        else {
-          const rolling = combined.filter((p) => p.timestampMs >= endMs - 24 * 3600_000);
-          pts = rolling.length >= 2 ? rolling : combined.slice(-120);
-        }
-      }
-    }
-
-    if (pts.length === 1) {
-      const only = pts[0];
-      const startVal = (tf === "WEEK" ? ms.weeklyOpenOz : ms.openOz) || only.priceUsd;
-      return [{ priceUsd: startVal, timestampMs: only.timestampMs - 1000 }, only];
-    }
-    return pts;
-  }
-
-  function resolveChartBaselines(tf, filteredPts, ms) {
-    const cleanOpen = effectiveOpenOz(ms);
-    const cleanPrevClose = effectivePrevCloseOz(ms);
-    const targetDay = filteredPts.length ? getActiveTradingSessionKey(filteredPts[filteredPts.length - 1].timestampMs) : null;
-
-    if (tf === "WEEK") {
-      const latestWk = filteredPts.length ? getWeeklySessionKey(filteredPts[filteredPts.length - 1].timestampMs) : null;
-      const wkFirst = latestWk
-        ? filteredPts.find((p) => getWeeklySessionKey(p.timestampMs) === latestWk)?.priceUsd
-        : filteredPts[0]?.priceUsd;
-      const priorFromSeries = latestWk && ms.weeklySeries?.length
-        ? (() => {
-            for (let i = ms.weeklySeries.length - 1; i >= 0; i--) {
-              if (getWeeklySessionKey(ms.weeklySeries[i].timestampMs) < latestWk) return ms.weeklySeries[i].priceUsd;
-            }
-            return null;
-          })()
-        : null;
-      return {
-        open: effectiveWeeklyOpenOz(ms) || wkFirst || cleanOpen,
-        close: effectiveWeeklyPrevCloseOz(ms) || priorFromSeries || cleanPrevClose,
-        openLabel: "افتتاح الأسبوع",
-        closeLabel: "إغلاق الأسبوع السابق"
-      };
-    }
-    if (tf === "ONE_HOUR") {
-      return {
-        open: filteredPts[0]?.priceUsd || cleanOpen,
-        close: cleanPrevClose,
-        openLabel: "بداية الساعة",
-        closeLabel: "الإغلاق السابق"
-      };
-    }
-    if (tf === "FOUR_HOURS") {
-      return {
-        open: filteredPts[0]?.priceUsd || cleanOpen,
-        close: cleanPrevClose,
-        openLabel: "بداية 4س",
-        closeLabel: "الإغلاق السابق"
-      };
-    }
-    if (tf === "DAY") {
-      const dayFirst = targetDay ? filteredPts.find((p) => getActiveTradingSessionKey(p.timestampMs) === targetDay)?.priceUsd : null;
-      const firstIsToday = targetDay && filteredPts.length && getActiveTradingSessionKey(filteredPts[0].timestampMs) === targetDay;
-      return {
-        open: (ms.intradaySeries?.length && firstIsToday && dayFirst) ? dayFirst : (cleanOpen || dayFirst || filteredPts[0]?.priceUsd),
-        close: cleanPrevClose,
-        openLabel: "افتتاح اليوم",
-        closeLabel: "الإغلاق السابق"
-      };
-    }
-    return {
-      open: cleanOpen || filteredPts[0]?.priceUsd,
-      close: cleanPrevClose,
-      openLabel: "افتتاح الجلسة",
-      closeLabel: "الإغلاق السابق"
-    };
-  }
-
-  // --- Network Fetching (CORS-ready feeds) ---
-  async function fetchJsonTimeout(url, timeoutMs = 4500) {
+  // --- Fast Parallel Fetching ---
+  async function fetchJsonTimeout(url, timeoutMs = 2400) {
     const ctrl = new AbortController();
     const id = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
@@ -881,107 +436,156 @@
     const [minP, maxP] = symbol === "XAU" ? [300, 30000] : [3, 1500];
     const ok = (p) => Number.isFinite(p) && p >= minP && p <= maxP;
 
-    const j1 = await fetchJsonTimeout(`https://api.gold-api.com/price/${symbol}`, 4000);
-    if (j1 && ok(Number(j1.price))) {
-      const prev = Number(j1.prev_close_price ?? j1.prevClose);
-      const open = Number(j1.open_price ?? j1.open);
+    const pGoldApi = fetchJsonTimeout(`https://api.gold-api.com/price/${symbol}`, 2200).then((j) => {
+      if (j && ok(Number(j.price))) {
+        return { priceUsd: Number(j.price), bidUsd: null, askUsd: null, source: "gold-api" };
+      }
+      return null;
+    });
+
+    const pSwissquote = fetchJsonTimeout(`https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${symbol}/USD`, 2400).then((j) => {
+      if (Array.isArray(j) && j[0]?.spreadProfilePrices?.[0]) {
+        const sp = j[0].spreadProfilePrices[0];
+        const b = Number(sp.bid);
+        const a = Number(sp.ask);
+        const mid = (b + a) / 2;
+        if (ok(mid)) return { priceUsd: mid, bidUsd: b, askUsd: a, source: "swissquote" };
+      }
+      return null;
+    });
+
+    const pTertiary = symbol === "XAU"
+      ? fetchJsonTimeout("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", 2400).then((j) => {
+          if (j && ok(Number(j.price))) return { priceUsd: Number(j.price), bidUsd: null, askUsd: null, source: "binance:PAXG" };
+          return null;
+        })
+      : fetchJsonTimeout("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 2800).then((j) => {
+          const p3 = Number(j?.["kinesis-silver"]?.usd);
+          if (ok(p3)) return { priceUsd: p3, bidUsd: null, askUsd: null, source: "coingecko:KAG" };
+          return null;
+        });
+
+    const [r1, r2, r3] = await Promise.all([pGoldApi, pSwissquote, pTertiary]);
+    if (r1) {
       return {
-        priceUsd: Number(j1.price),
-        prevCloseUsd: ok(prev) ? prev : null,
-        openUsd: ok(open) ? open : null,
-        source: "gold-api"
+        ...r1,
+        bidUsd: r2?.bidUsd ?? null,
+        askUsd: r2?.askUsd ?? null
       };
     }
-
-    const j2 = await fetchJsonTimeout(`https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${symbol}/USD`, 4000);
-    if (Array.isArray(j2) && j2[0]?.spreadProfilePrices?.[0]) {
-      const sp = j2[0].spreadProfilePrices[0];
-      const b = Number(sp.bid);
-      const a = Number(sp.ask);
-      const mid = (b + a) / 2;
-      if (ok(mid)) return { priceUsd: mid, bidUsd: b, askUsd: a, prevCloseUsd: null, openUsd: null, source: "swissquote" };
-    }
-
-    if (symbol === "XAU") {
-      const j3 = await fetchJsonTimeout("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", 4000);
-      if (j3 && ok(Number(j3.price))) {
-        return { priceUsd: Number(j3.price), prevCloseUsd: null, openUsd: null, source: "binance:PAXG" };
-      }
-    } else {
-      const j3 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 4500);
-      const p3 = Number(j3?.["kinesis-silver"]?.usd);
-      if (ok(p3)) {
-        return { priceUsd: p3, prevCloseUsd: null, openUsd: null, source: "coingecko:KAG" };
-      }
-    }
-    return null;
+    return r2 || r3 || null;
   }
 
   async function fetchUsdToIqdRate() {
-    const j1 = await fetchJsonTimeout("https://open.er-api.com/v6/latest/USD", 4500);
+    const [j1, j2] = await Promise.all([
+      fetchJsonTimeout("https://open.er-api.com/v6/latest/USD", 3200),
+      fetchJsonTimeout("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", 3200)
+    ]);
     const r1 = Number(j1?.rates?.IQD);
     if (Number.isFinite(r1) && r1 > 100) return r1;
-
-    const j2 = await fetchJsonTimeout("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", 4500);
     const r2 = Number(j2?.usd?.iqd);
     if (Number.isFinite(r2) && r2 > 100) return r2;
     return null;
   }
 
-  async function fetchMetalHistories(metalKey) {
-    const spot = parsePositive(appState[metalKey].ozInput);
-    if (metalKey === "GOLD") {
-      const k5m = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=1000", 6500);
-      if (Array.isArray(k5m) && k5m.length >= 12) {
-        const pts5m = k5m.map((bar) => ({
-          timestampMs: Number(bar[0]),
-          openUsd: Number(bar[1]),
-          highUsd: Number(bar[2]),
-          lowUsd: Number(bar[3]),
-          priceUsd: Number(bar[4])
-        }));
-        appState.GOLD = mergeHistory(appState.GOLD, pts5m, "binance:PAXGUSDT", false, spot, Date.now(), true);
+  async function fetchOhlcForActive(force = false) {
+    if (!navigator.onLine) return;
+    if (isFetchingOhlc && !force) return;
+
+    const metalKey = appState.activeMetal;
+    const tfKey = appState.chartTimeframe;
+    const tf = TIMEFRAMES[tfKey] || TIMEFRAMES.M15;
+    const [minP, maxP] = metalKey === "GOLD" ? [300, 30000] : [3, 1500];
+
+    isFetchingOhlc = true;
+    renderTradingViewAndOhlc();
+
+    try {
+      let bar = null;
+      let source = "";
+
+      if (metalKey === "GOLD") {
+        const klines = await fetchJsonTimeout(
+          `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf.binance}&limit=4`,
+          3500
+        );
+        if (Array.isArray(klines) && klines.length > 0) {
+          const valid = klines
+            .map((k) => ({
+              timestampMs: Number(k[0]),
+              openUsd: Number(k[1]),
+              highUsd: Number(k[2]),
+              lowUsd: Number(k[3]),
+              closeUsd: Number(k[4])
+            }))
+            .filter((b) =>
+              Number.isFinite(b.openUsd) && b.openUsd >= minP && b.openUsd <= maxP &&
+              Number.isFinite(b.highUsd) && b.highUsd >= b.lowUsd &&
+              Number.isFinite(b.closeUsd) && b.closeUsd >= minP && b.closeUsd <= maxP
+            );
+          if (valid.length > 0) {
+            bar = valid[valid.length - 1];
+            source = "PAXG / XAUUSD";
+          }
+        }
+      } else {
+        const ohlc = await fetchJsonTimeout(
+          `https://api.coingecko.com/api/v3/coins/kinesis-silver/ohlc?vs_currency=usd&days=${tf.cgDays}`,
+          3800
+        );
+        if (Array.isArray(ohlc) && ohlc.length > 0) {
+          const last = ohlc[ohlc.length - 1];
+          const cand = {
+            timestampMs: Number(last[0]),
+            openUsd: Number(last[1]),
+            highUsd: Number(last[2]),
+            lowUsd: Number(last[3]),
+            closeUsd: Number(last[4])
+          };
+          if (Number.isFinite(cand.openUsd) && cand.openUsd >= minP && cand.openUsd <= maxP && cand.highUsd >= cand.lowUsd) {
+            bar = cand;
+            source = "KAG / XAGUSD";
+          }
+        }
       }
-      const k1h = await fetchJsonTimeout("https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=1h&limit=336", 6500);
-      if (Array.isArray(k1h) && k1h.length >= 12) {
-        const pts1h = k1h.map((bar) => ({
-          timestampMs: Number(bar[0]),
-          openUsd: Number(bar[1]),
-          highUsd: Number(bar[2]),
-          lowUsd: Number(bar[3]),
-          priceUsd: Number(bar[4])
-        }));
-        appState.GOLD = mergeHistory(appState.GOLD, pts1h, "binance:PAXGUSDT", true, spot, Date.now(), true);
+
+      if (bar) {
+        ohlcState[metalKey] = { bar, source, tfKey };
+      } else {
+        const spot = parsePositive(appState[metalKey].ozInput);
+        if (spot) {
+          ohlcState[metalKey] = {
+            bar: { openUsd: spot, highUsd: spot, lowUsd: spot, closeUsd: spot, timestampMs: Date.now() },
+            source: "مباشر",
+            tfKey
+          };
+        }
       }
-    } else {
-      const cg5 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=5", 6500);
-      if (Array.isArray(cg5?.prices) && cg5.prices.length >= 8) {
-        const pts5d = cg5.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
-        appState.SILVER = mergeHistory(appState.SILVER, pts5d, "coingecko:KAG", false, spot, Date.now(), true);
-      }
-      const cg14 = await fetchJsonTimeout("https://api.coingecko.com/api/v3/coins/kinesis-silver/market_chart?vs_currency=usd&days=14", 6500);
-      if (Array.isArray(cg14?.prices) && cg14.prices.length >= 12) {
-        const pts14d = cg14.prices.map((p) => ({ timestampMs: Number(p[0]), priceUsd: Number(p[1]) }));
-        appState.SILVER = mergeHistory(appState.SILVER, pts14d, "coingecko:KAG", true, spot, Date.now(), true);
-      }
+    } finally {
+      isFetchingOhlc = false;
+      renderTradingViewAndOhlc();
     }
   }
 
-  async function refreshAllHistories(force = false) {
-    if (isFetchingHistory || !navigator.onLine) return;
-    const now = Date.now();
-    if (!force && now - lastHistoryFetchMs < 120_000) return;
-    isFetchingHistory = true;
-    lastHistoryFetchMs = now;
-    renderAll();
-    try {
-      await fetchMetalHistories("GOLD");
-      await fetchMetalHistories("SILVER");
-      saveToStorage();
-    } finally {
-      isFetchingHistory = false;
-      renderAll();
-    }
+  function recordLiveQuote(ms, price, bidUsd = null, askUsd = null) {
+    if (!Number.isFinite(price) || price <= 0) return ms;
+    return {
+      ...ms,
+      lastSeenOz: price,
+      marketBidUsd: Number.isFinite(bidUsd) && bidUsd > 0 ? bidUsd : ms.marketBidUsd,
+      marketAskUsd: Number.isFinite(askUsd) && askUsd > 0 ? askUsd : ms.marketAskUsd
+    };
+  }
+
+  function updateOhlcSessionExtremes(metalKey, price) {
+    const entry = ohlcState[metalKey];
+    if (!entry || !entry.bar || !Number.isFinite(price) || price <= 0) return;
+    entry.bar = {
+      ...entry.bar,
+      highUsd: Math.max(entry.bar.highUsd, price),
+      lowUsd: Math.min(entry.bar.lowUsd, price),
+      closeUsd: price
+    };
   }
 
   async function fetchLivePrices(force = false) {
@@ -1002,7 +606,7 @@
 
     try {
       const now = Date.now();
-      const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 30_000);
+      const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 20_000);
       const [qGold, qSilver, fxVal] = await Promise.all([
         fetchMetalQuote("XAU"),
         fetchMetalQuote("XAG"),
@@ -1014,29 +618,27 @@
 
       if (qGold) {
         anyUpdated = true;
-        appState.GOLD = recordPricePoint(appState.GOLD, qGold.priceUsd, qGold.prevCloseUsd, qGold.openUsd, now, qGold.bidUsd ?? null, qGold.askUsd ?? null);
+        appState.GOLD = recordLiveQuote(appState.GOLD, qGold.priceUsd, qGold.bidUsd ?? null, qGold.askUsd ?? null);
+        updateOhlcSessionExtremes("GOLD", qGold.priceUsd);
         if (appState.autoSync) {
           pulseTicker("tickerXau", lastGoldPrice, qGold.priceUsd);
           lastGoldPrice = qGold.priceUsd;
           appState.GOLD.ozInput = qGold.priceUsd.toFixed(2);
         }
         cachedSnapshot.goldOzUsd = qGold.priceUsd;
-        cachedSnapshot.goldPrevCloseUsd = qGold.prevCloseUsd || cachedSnapshot.goldPrevCloseUsd;
-        cachedSnapshot.goldOpenUsd = qGold.openUsd || appState.GOLD.openOz || cachedSnapshot.goldOpenUsd;
         cachedSnapshot.goldSource = qGold.source;
       }
 
       if (qSilver) {
         anyUpdated = true;
-        appState.SILVER = recordPricePoint(appState.SILVER, qSilver.priceUsd, qSilver.prevCloseUsd, qSilver.openUsd, now, qSilver.bidUsd ?? null, qSilver.askUsd ?? null);
+        appState.SILVER = recordLiveQuote(appState.SILVER, qSilver.priceUsd, qSilver.bidUsd ?? null, qSilver.askUsd ?? null);
+        updateOhlcSessionExtremes("SILVER", qSilver.priceUsd);
         if (appState.autoSync) {
           pulseTicker("tickerXag", lastSilverPrice, qSilver.priceUsd);
           lastSilverPrice = qSilver.priceUsd;
           appState.SILVER.ozInput = qSilver.priceUsd.toFixed(silverOzDecimals(qSilver.priceUsd));
         }
         cachedSnapshot.silverOzUsd = qSilver.priceUsd;
-        cachedSnapshot.silverPrevCloseUsd = qSilver.prevCloseUsd || cachedSnapshot.silverPrevCloseUsd;
-        cachedSnapshot.silverOpenUsd = qSilver.openUsd || appState.SILVER.openOz || cachedSnapshot.silverOpenUsd;
         cachedSnapshot.silverSource = qSilver.source;
       }
 
@@ -1069,7 +671,139 @@
     if (!el || oldP === null || oldP === newP) return;
     el.classList.remove("up", "down");
     el.classList.add(newP > oldP ? "up" : "down");
-    setTimeout(() => el.classList.remove("up", "down"), 650);
+    setTimeout(() => el.classList.remove("up", "down"), 600);
+  }
+
+  // --- TradingView Widget Lifecycle ---
+  function mountTradingView(containerId, tvSymbol, tvInterval, bgHex, surfaceHex) {
+    const el = document.getElementById(containerId);
+    if (!el) return false;
+    if (typeof window.TradingView === "undefined" || typeof window.TradingView.widget !== "function") {
+      clearTimeout(tvWaitTimer);
+      tvWaitTimer = setTimeout(() => {
+        if (typeof window.TradingView !== "undefined") renderTradingViewAndOhlc();
+      }, 700);
+      return false;
+    }
+
+    el.replaceChildren();
+    try {
+      new window.TradingView.widget({
+        autosize: true,
+        symbol: tvSymbol,
+        interval: tvInterval,
+        timezone: "Asia/Baghdad",
+        theme: "dark",
+        style: "1",
+        locale: "ar_AE",
+        enable_publishing: false,
+        allow_symbol_change: true,
+        withdateranges: false,
+        hide_top_toolbar: false,
+        hide_side_toolbar: containerId === "tv_chart_container",
+        hide_legend: false,
+        details: false,
+        calendar: false,
+        backgroundColor: bgHex,
+        gridColor: "rgba(152, 172, 200, 0.08)",
+        toolbar_bg: surfaceHex,
+        container_id: containerId
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function renderTradingViewAndOhlc() {
+    const metalKey = appState.activeMetal;
+    const cfg = METALS[metalKey];
+    const ms = appState[metalKey];
+    const fx = parsePositive(appState.fxInput);
+    const curOz = parsePositive(ms.ozInput);
+    const tfKey = migrateTimeframe(appState.chartTimeframe);
+    const tf = TIMEFRAMES[tfKey] || TIMEFRAMES.M15;
+    const sess = getMarketSessionInfo();
+    const dec = metalKey === "SILVER" ? 3 : 2;
+
+    document.getElementById("tvTitle").textContent = `شارت ${cfg.arabicName} المباشر — TradingView`;
+    document.getElementById("tvSymbolBadge").textContent = cfg.tvSymbol;
+
+    const mb = document.getElementById("marketOpenBadge");
+    mb.textContent = sess.badgeText;
+    mb.className = "market-badge " + (sess.isOpen ? "open" : "closed");
+    document.getElementById("baghdadClock").textContent = sess.iraqClockText;
+    document.getElementById("sessionPhase").textContent = sess.phase;
+
+    document.getElementById("tvLiveSpotUsd").textContent = curOz ? `$${formatNumber(curOz, dec)}` : "—";
+    document.getElementById("tvLiveSpotIqd").textContent = curOz && fx ? `• ${formatNumber(curOz * fx, 0)} د.ع` : "";
+
+    document.querySelectorAll(".tv-tf-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tf === tfKey);
+    });
+
+    // OHLC Readout
+    const ohlcEntry = ohlcState[metalKey];
+    const bar = ohlcEntry?.tfKey === tfKey ? ohlcEntry.bar : null;
+    const openVal = bar?.openUsd || curOz || null;
+    const closeVal = curOz || bar?.closeUsd || null;
+    const highVal = [bar?.highUsd, openVal, closeVal].filter((v) => Number.isFinite(v) && v > 0).reduce((a, b) => Math.max(a, b), -Infinity);
+    const lowVal = [bar?.lowUsd, openVal, closeVal].filter((v) => Number.isFinite(v) && v > 0).reduce((a, b) => Math.min(a, b), Infinity);
+
+    const safeHigh = Number.isFinite(highVal) && highVal > 0 ? highVal : null;
+    const safeLow = Number.isFinite(lowVal) && lowVal < Infinity ? lowVal : null;
+
+    document.getElementById("ohlcTitle").textContent = isFetchingOhlc && !bar
+      ? `جارٍ تحميل OHLC • ${tf.title}...`
+      : `بيانات الشمعة OHLC • ${tf.title}`;
+
+    document.getElementById("ohlcOpenUsd").textContent = openVal ? `$${formatNumber(openVal, dec)}` : "—";
+    document.getElementById("ohlcOpenIqd").textContent = openVal && fx ? `${formatNumber(openVal * fx, 0)} د.ع` : "";
+    document.getElementById("ohlcHighUsd").textContent = safeHigh ? `$${formatNumber(safeHigh, dec)}` : "—";
+    document.getElementById("ohlcHighIqd").textContent = safeHigh && fx ? `${formatNumber(safeHigh * fx, 0)} د.ع` : "";
+    document.getElementById("ohlcLowUsd").textContent = safeLow ? `$${formatNumber(safeLow, dec)}` : "—";
+    document.getElementById("ohlcLowIqd").textContent = safeLow && fx ? `${formatNumber(safeLow * fx, 0)} د.ع` : "";
+    document.getElementById("ohlcCloseUsd").textContent = closeVal ? `$${formatNumber(closeVal, dec)}` : "—";
+    document.getElementById("ohlcCloseIqd").textContent = closeVal && fx ? `${formatNumber(closeVal * fx, 0)} د.ع` : "";
+
+    const chgBadge = document.getElementById("ohlcChangeBadge");
+    chgBadge.classList.remove("up", "down", "hidden");
+    if (openVal && closeVal && openVal > 0) {
+      const pct = ((closeVal - openVal) / openVal) * 100;
+      const sgn = pct > 0.005 ? 1 : pct < -0.005 ? -1 : 0;
+      if (sgn > 0) chgBadge.classList.add("up");
+      else if (sgn < 0) chgBadge.classList.add("down");
+      const arrow = sgn > 0 ? "▲ +" : sgn < 0 ? "▼ -" : "";
+      chgBadge.textContent = `${arrow}${formatNumber(Math.abs(pct), 2)}%`;
+    } else {
+      chgBadge.classList.add("hidden");
+    }
+
+    document.getElementById("ohlcSourceNote").textContent = ohlcEntry?.source
+      ? `المرجع: ${ohlcEntry.source} • توقيت بغداد (+03)`
+      : `توقيت الشارت: بغداد (+03)`;
+
+    // TradingView Widget Mounting (guarded so live ticks never reload iframe)
+    const offlineOverlay = document.getElementById("tvOfflineOverlay");
+    offlineOverlay.classList.toggle("hidden", isOnline);
+    if (isOnline) {
+      const key = `${cfg.tvSymbol}|${tf.tvInterval}|${cfg.bgHex}`;
+      if (key !== lastTvKey) {
+        if (mountTradingView("tv_chart_container", cfg.tvSymbol, tf.tvInterval, cfg.bgHex, cfg.surfaceHex)) {
+          lastTvKey = key;
+        }
+      }
+      if (isFullscreenChart) {
+        document.getElementById("tvFullscreenTitle").textContent = `شارت ${cfg.arabicName} — ${tf.title}`;
+        document.getElementById("tvFullscreenSymbol").textContent = cfg.tvSymbol;
+        const fsKey = `FS|${key}`;
+        if (fsKey !== lastFullscreenTvKey) {
+          if (mountTradingView("tv_fullscreen_container", cfg.tvSymbol, tf.tvInterval, cfg.bgHex, cfg.surfaceHex)) {
+            lastFullscreenTvKey = fsKey;
+          }
+        }
+      }
+    }
   }
 
   // --- Calculations ---
@@ -1239,7 +973,7 @@
     } else if (!appState.lastSyncTime) {
       msg.textContent = "جارٍ جلب أسعار البورصة...";
     } else if (sess.isOpen) {
-      msg.textContent = `متصل — تحديث كل ${appState.pollSec} ${appState.pollSec === 1 ? "ثانية" : "ثوانٍ"}`;
+      msg.textContent = `متصل — تحديث فوري كل ${appState.pollSec} ${appState.pollSec === 1 ? "ثانية" : "ثوانٍ"}`;
     } else {
       msg.textContent = "متصل (السوق مغلق — أسعار الإغلاق)";
     }
@@ -1268,512 +1002,6 @@
       document.getElementById("cacheSourceText").textContent = src ? `المصدر المحفوظ: ${src}` : "";
       document.getElementById("restoreCacheBtn").classList.toggle("hidden", !differs);
     }
-  }
-
-  function renderPerformanceAndChart() {
-    const metalKey = appState.activeMetal;
-    const cfg = METALS[metalKey];
-    const ms = appState[metalKey];
-    const fx = parsePositive(appState.fxInput);
-    const curOz = parsePositive(ms.ozInput);
-    const openOz = effectiveOpenOz(ms);
-    const prevOz = effectivePrevCloseOz(ms);
-    const weeklyOpenOz = effectiveWeeklyOpenOz(ms);
-    const weeklyPrevOz = effectiveWeeklyPrevCloseOz(ms);
-    const sess = getMarketSessionInfo();
-
-    const liveRefLabel = sess.isOpen ? "السعر المباشر" : "آخر سعر توقف عنده السوق";
-    const liveRefShort = sess.isOpen ? "المباشر" : "آخر توقف";
-
-    document.getElementById("perfTitle").textContent = `أداء ${cfg.arabicName} — الافتتاح والإغلاق اليومي والأسبوعي`;
-    const refLblEl = document.getElementById("perfLiveRefLabel");
-    refLblEl.textContent = `${liveRefLabel}:`;
-    refLblEl.style.color = sess.isOpen ? "var(--trend-up)" : "var(--accent-hi)";
-
-    const anySub = metalKey === "SILVER" && [curOz, openOz, prevOz, weeklyOpenOz, weeklyPrevOz].some((v) => v && hasSubCent(v));
-    const dec = anySub ? 3 : 2;
-    document.getElementById("perfCurUsd").textContent = curOz ? `$${formatNumber(curOz, dec)}` : "—";
-    document.getElementById("perfCurIqd").textContent = curOz && fx ? `• ${formatNumber(curOz * fx, 0)} د.ع` : "";
-
-    const mb = document.getElementById("marketOpenBadge");
-    mb.textContent = sess.badgeText;
-    mb.className = "market-badge " + (sess.isOpen ? "open" : "closed");
-    document.getElementById("sessionPhase").textContent = sess.phase;
-    document.getElementById("baghdadClock").textContent = sess.iraqClockText;
-
-    // Scope switcher
-    const scope = appState.perfScope || "BOTH";
-    document.querySelectorAll(".scope-btn").forEach((b) => b.classList.toggle("active", b.dataset.scope === scope));
-    document.getElementById("dailyPerfPanel").classList.toggle("hidden", scope === "WEEKLY");
-    document.getElementById("weeklyPerfPanel").classList.toggle("hidden", scope === "DAILY");
-    document.getElementById("dailyCompareBadge").textContent = `مقارنة مع ${liveRefShort}`;
-    document.getElementById("weeklyCompareBadge").textContent = `مقارنة الافتتاح والإغلاق الأسبوعي مع ${liveRefLabel}`;
-    document.getElementById("tileVsOpenTitle").textContent = `مقارنة ${liveRefShort} مع الافتتاح اليومي`;
-    document.getElementById("tileVsCloseTitle").textContent = `مقارنة ${liveRefShort} مع الإغلاق اليومي`;
-    document.getElementById("tileVsWeeklyOpenTitle").textContent = `مقارنة ${liveRefShort} مع الافتتاح الأسبوعي`;
-    document.getElementById("tileVsWeeklyCloseTitle").textContent = `مقارنة ${liveRefShort} مع الإغلاق الأسبوعي`;
-
-    function fillGapCell(boxId, usdId, pctId, iqdId, targetVal, refVal) {
-      const box = document.getElementById(boxId);
-      box.classList.remove("up", "down");
-      if (targetVal && refVal && refVal > 0) {
-        const diff = roundTo(targetVal - refVal, 6);
-        const pct = (diff / refVal) * 100;
-        const sgn = diff > cfg.thresh ? 1 : diff < -cfg.thresh ? -1 : 0;
-        if (sgn > 0) box.classList.add("up");
-        else if (sgn < 0) box.classList.add("down");
-        const arrow = sgn > 0 ? "▲ " : sgn < 0 ? "▼ " : "";
-        const pfx = sgn > 0 ? "+" : sgn < 0 ? "-" : "";
-        const dirWord = sgn > 0 ? "ارتفاع " : sgn < 0 ? "انخفاض " : "";
-        const dDec = metalKey === "SILVER" && (anySub || (Math.abs(diff) < 1 && Math.abs(diff) >= cfg.thresh)) ? 3 : 2;
-        document.getElementById(usdId).textContent = `${arrow}${pfx}$${formatNumber(Math.abs(diff), dDec)}`;
-        document.getElementById(pctId).textContent = `${dirWord}${pfx}${formatNumber(Math.abs(pct), 2)}%`;
-        if (fx) {
-          const dIqd = diff * fx;
-          const iP = dIqd >= 0.5 ? "+" : dIqd <= -0.5 ? "-" : "";
-          document.getElementById(iqdId).textContent = `${iP}${formatNumber(Math.abs(dIqd), 0)} د.ع`;
-        } else {
-          document.getElementById(iqdId).textContent = "";
-        }
-      } else {
-        document.getElementById(usdId).textContent = "—";
-        document.getElementById(pctId).textContent = "";
-        document.getElementById(iqdId).textContent = "";
-      }
-    }
-
-    function fillDiffTile(tileId, usdId, pctId, iqdId, refUsdId, refIqdId, refVal) {
-      const tile = document.getElementById(tileId);
-      tile.classList.remove("up", "down");
-      document.getElementById(refUsdId).textContent = refVal ? `$${formatNumber(refVal, dec)}` : "—";
-      document.getElementById(refIqdId).textContent = refVal && fx ? `${formatNumber(refVal * fx, 0)} د.ع` : "";
-      const pctEl = document.getElementById(pctId);
-      if (curOz && refVal && refVal > 0) {
-        const diff = roundTo(curOz - refVal, 6);
-        const pct = (diff / refVal) * 100;
-        const signNum = diff > cfg.thresh ? 1 : diff < -cfg.thresh ? -1 : 0;
-        if (signNum > 0) tile.classList.add("up");
-        else if (signNum < 0) tile.classList.add("down");
-        const arrow = signNum > 0 ? "▲ " : signNum < 0 ? "▼ " : "";
-        const prefix = signNum > 0 ? "+" : signNum < 0 ? "-" : "";
-        const dirWord = signNum > 0 ? "ارتفاع" : signNum < 0 ? "انخفاض" : "ثبات";
-        const dDec = metalKey === "SILVER" && (anySub || (Math.abs(diff) < 1 && Math.abs(diff) >= cfg.thresh)) ? 3 : 2;
-        document.getElementById(usdId).textContent = `${arrow}${prefix}$${formatNumber(Math.abs(diff), dDec)}`;
-        if (pctEl) {
-          pctEl.textContent = `${dirWord} ${arrow}${prefix}${formatNumber(Math.abs(pct), 2)}%`;
-          pctEl.classList.toggle("hidden", false);
-        }
-        if (fx) {
-          const iqdDiff = diff * fx;
-          const iPre = iqdDiff >= 0.5 ? "+" : iqdDiff <= -0.5 ? "-" : "";
-          document.getElementById(iqdId).textContent = `${iPre}${formatNumber(Math.abs(iqdDiff), 0)} د.ع`;
-        } else {
-          document.getElementById(iqdId).textContent = "";
-        }
-      } else {
-        document.getElementById(usdId).textContent = "—";
-        if (pctEl) {
-          pctEl.textContent = "";
-          pctEl.classList.toggle("hidden", true);
-        }
-        document.getElementById(iqdId).textContent = "";
-      }
-    }
-
-    // Daily Open, Close, Open<->Close Gap, and Live/Stop comparisons
-    document.getElementById("dailyOpenUsd").textContent = openOz ? `$${formatNumber(openOz, dec)}` : "—";
-    document.getElementById("dailyOpenIqd").textContent = openOz && fx ? `${formatNumber(openOz * fx, 0)} د.ع` : "";
-    document.getElementById("dailyCloseUsd").textContent = prevOz ? `$${formatNumber(prevOz, dec)}` : "—";
-    document.getElementById("dailyCloseIqd").textContent = prevOz && fx ? `${formatNumber(prevOz * fx, 0)} د.ع` : "";
-    fillGapCell("dailyGapBox", "dailyGapUsd", "dailyGapPct", "dailyGapIqd", openOz, prevOz);
-    fillDiffTile("tileVsOpen", "vsOpenUsd", "vsOpenPct", "vsOpenIqd", "refOpenUsd", "refOpenIqd", openOz);
-    fillDiffTile("tileVsClose", "vsCloseUsd", "vsClosePct", "vsCloseIqd", "refCloseUsd", "refCloseIqd", prevOz);
-
-    // Weekly Open, Close, Open<->Close Gap, and Live/Stop comparisons
-    const wkPrevInput = document.getElementById("weeklyPrevCloseInput");
-    if (document.activeElement !== wkPrevInput) wkPrevInput.value = ms.weeklyPrevCloseOzInput || "";
-    wkPrevInput.placeholder = weeklyPrevOz ? weeklyPrevOz.toFixed(metalKey === "SILVER" ? 3 : 2) : "تلقائي";
-
-    document.getElementById("weeklyOpenUsd").textContent = weeklyOpenOz ? `$${formatNumber(weeklyOpenOz, dec)}` : "—";
-    document.getElementById("weeklyOpenIqd").textContent = weeklyOpenOz && fx ? `${formatNumber(weeklyOpenOz * fx, 0)} د.ع` : "";
-    document.getElementById("weeklyCloseUsd").textContent = weeklyPrevOz ? `$${formatNumber(weeklyPrevOz, dec)}` : "—";
-    document.getElementById("weeklyCloseIqd").textContent = weeklyPrevOz && fx ? `${formatNumber(weeklyPrevOz * fx, 0)} د.ع` : "";
-    fillGapCell("weeklyGapBox", "weeklyGapUsd", "weeklyGapPct", "weeklyGapIqd", weeklyOpenOz, weeklyPrevOz);
-    fillDiffTile("tileVsWeeklyOpen", "vsWeeklyOpenUsd", "vsWeeklyOpenPct", "vsWeeklyOpenIqd", "refWeeklyOpenUsd", "refWeeklyOpenIqd", weeklyOpenOz);
-    fillDiffTile("tileVsWeeklyClose", "vsWeeklyCloseUsd", "vsWeeklyClosePct", "vsWeeklyCloseIqd", "refWeeklyCloseUsd", "refWeeklyCloseIqd", weeklyPrevOz);
-
-    // Gram comparison
-    const cmpSel = document.getElementById("cmpGradeSelect");
-    const cmpGrade = cfg.grades.find((g) => g.value === ms.cmpGradeVal) || cfg.grades[0];
-    if (cmpSel.dataset.metal !== metalKey) {
-      cmpSel.dataset.metal = metalKey;
-      cmpSel.replaceChildren();
-      cfg.grades.forEach((g) => {
-        const opt = document.createElement("option");
-        opt.value = g.value;
-        opt.textContent = g.shortOpt;
-        cmpSel.appendChild(opt);
-      });
-    }
-    cmpSel.value = cmpGrade.value;
-
-    const prevCloseInput = document.getElementById("prevCloseInput");
-    if (document.activeElement !== prevCloseInput) prevCloseInput.value = ms.prevCloseOzInput;
-    prevCloseInput.placeholder = prevOz ? prevOz.toFixed(metalKey === "SILVER" ? 3 : 2) : "تلقائي";
-    document.getElementById("prevCloseIqdHint").textContent = prevOz && fx ? `يعادل ${formatNumber(prevOz * fx, 0)} د.ع` : "";
-
-    const nowG = curOz ? (curOz / TROY_OUNCE_GRAMS) * cmpGrade.purity : null;
-    const prevG = prevOz ? (prevOz / TROY_OUNCE_GRAMS) * cmpGrade.purity : null;
-    document.getElementById("cmpPrevUsd").textContent = prevG ? `$${formatNumber(prevG, cfg.decimals)}` : "—";
-    document.getElementById("cmpPrevIqd").textContent = prevG && fx ? `${formatNumber(prevG * fx, 0)} د.ع` : "";
-    document.getElementById("cmpNowUsd").textContent = nowG ? `$${formatNumber(nowG, cfg.decimals)}` : "—";
-    document.getElementById("cmpNowIqd").textContent = nowG && fx ? `${formatNumber(nowG * fx, 0)} د.ع` : "";
-    const diffBox = document.getElementById("cmpDiffBox");
-    diffBox.classList.remove("up", "down");
-    if (nowG && prevG && prevG > 0) {
-      const dg = nowG - prevG;
-      const pct = (dg / prevG) * 100;
-      const sgn = dg > cfg.thresh ? 1 : dg < -cfg.thresh ? -1 : 0;
-      if (sgn > 0) diffBox.classList.add("up");
-      else if (sgn < 0) diffBox.classList.add("down");
-      const arrow = sgn > 0 ? "▲ " : sgn < 0 ? "▼ " : "";
-      const pfx = sgn > 0 ? "+" : sgn < 0 ? "-" : "";
-      document.getElementById("cmpDiffUsd").textContent = `${arrow}${pfx}$${formatNumber(Math.abs(dg), cfg.decimals)} (${pfx}${formatNumber(Math.abs(pct), 2)}%)`;
-      if (fx) {
-        const dIqd = dg * fx;
-        const iP = dIqd >= 0.5 ? "+" : dIqd <= -0.5 ? "-" : "";
-        document.getElementById("cmpDiffIqd").textContent = `${iP}${formatNumber(Math.abs(dIqd), 0)} د.ع / غرام`;
-      } else {
-        document.getElementById("cmpDiffIqd").textContent = "";
-      }
-    } else {
-      document.getElementById("cmpDiffUsd").textContent = "—";
-      document.getElementById("cmpDiffIqd").textContent = "";
-    }
-
-    function fillRangeBar(lowUsdElId, lowIqdElId, highUsdElId, highIqdElId, fillElId, loV, hiV) {
-      const rDec = metalKey === "SILVER" && ((loV && hasSubCent(loV)) || (hiV && hasSubCent(hiV))) ? 3 : 2;
-      document.getElementById(lowUsdElId).textContent = `أدنى: ${loV ? "$" + formatNumber(loV, rDec) : "—"}`;
-      document.getElementById(lowIqdElId).textContent = loV && fx ? `${formatNumber(loV * fx, 0)} د.ع` : "";
-      document.getElementById(highUsdElId).textContent = `أعلى: ${hiV ? "$" + formatNumber(hiV, rDec) : "—"}`;
-      document.getElementById(highIqdElId).textContent = hiV && fx ? `${formatNumber(hiV * fx, 0)} د.ع` : "";
-      const ratioPct = hiV && loV && curOz && hiV - loV > cfg.thresh
-        ? Math.max(4, Math.min(100, ((curOz - loV) / (hiV - loV)) * 100))
-        : 50;
-      document.getElementById(fillElId).style.width = `${ratioPct}%`;
-    }
-
-    const lowOz = ms.lowOz ? (curOz ? Math.min(ms.lowOz, curOz) : ms.lowOz) : curOz;
-    const highOz = ms.highOz ? (curOz ? Math.max(ms.highOz, curOz) : ms.highOz) : curOz;
-    fillRangeBar("dayLowUsd", "dayLowIqd", "dayHighUsd", "dayHighIqd", "rangeFill", lowOz, highOz);
-
-    const wkLowOz = ms.weeklyLowOz ? (curOz ? Math.min(ms.weeklyLowOz, curOz) : ms.weeklyLowOz) : curOz;
-    const wkHighOz = ms.weeklyHighOz ? (curOz ? Math.max(ms.weeklyHighOz, curOz) : ms.weeklyHighOz) : curOz;
-    fillRangeBar("weekLowUsd", "weekLowIqd", "weekHighUsd", "weekHighIqd", "weekRangeFill", wkLowOz, wkHighOz);
-
-    renderChart();
-  }
-
-  function renderChart() {
-    const metalKey = appState.activeMetal;
-    const cfg = METALS[metalKey];
-    const ms = appState[metalKey];
-    const fx = parsePositive(appState.fxInput);
-    const curOz = parsePositive(ms.ozInput);
-    const tf = appState.chartTimeframe;
-    const base = appState.chartBaseline;
-
-    const tfLabels = {
-      LIVE: "مباشر (آخر 45 نقطة)",
-      ONE_HOUR: "حركة السوق (آخر ساعة)",
-      FOUR_HOURS: "حركة السوق (آخر 4 ساعات)",
-      DAY: "أداء السوق (الجلسة اليومية)",
-      WEEK: "أداء السوق (آخر أسبوع تداول)"
-    };
-    document.getElementById("chartTitleText").textContent = `${cfg.arabicName} • ${tfLabels[tf]}`;
-
-    document.querySelectorAll(".base-btn").forEach((b) => b.classList.toggle("active", b.dataset.base === base));
-    document.querySelectorAll(".tf-btn").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
-
-    const pts = selectChartPoints(tf, ms, curOz);
-    lastRenderedChartPoints = pts;
-    const baselines = resolveChartBaselines(tf, pts, ms);
-    const primaryIsClose = base === "PREV_CLOSE" && baselines.close;
-    const refPrice = primaryIsClose ? baselines.close : (baselines.open || baselines.close || pts[0]?.priceUsd || curOz);
-    const primaryLabel = primaryIsClose ? baselines.closeLabel : baselines.openLabel;
-    const secPrice = primaryIsClose ? baselines.open : baselines.close;
-
-    const latestP = pts.length ? pts[pts.length - 1].priceUsd : curOz;
-    const valDec = metalKey === "SILVER" ? 3 : 2;
-    const headerDeltaEl = document.getElementById("chartHeaderDelta");
-    if (latestP && refPrice) {
-      const d = latestP - refPrice;
-      const pct = (d / refPrice) * 100;
-      const sgn = d > cfg.thresh ? "+" : d < -cfg.thresh ? "-" : "";
-      const iqdP = fx ? ` • ${d * fx >= 0.5 ? "+" : d * fx <= -0.5 ? "-" : ""}${formatNumber(Math.abs(d * fx), 0)} د.ع` : "";
-      headerDeltaEl.textContent = `${primaryLabel}: ${sgn}$${formatNumber(Math.abs(d), valDec)} (${sgn}${formatNumber(Math.abs(pct), 2)}%)${iqdP}`;
-      headerDeltaEl.style.color = d < -cfg.thresh ? "var(--trend-down)" : d > cfg.thresh ? "var(--trend-up)" : "var(--text-muted)";
-    } else {
-      headerDeltaEl.textContent = "";
-    }
-
-    // Inspector bar
-    const idx = hoveredIndex !== null && pts.length ? Math.max(0, Math.min(pts.length - 1, hoveredIndex)) : null;
-    const pt = pts.length ? pts[idx !== null ? idx : pts.length - 1] : null;
-    const bar = document.getElementById("inspectorBar");
-    bar.classList.toggle("active", idx !== null);
-    document.getElementById("clearInspectBtn").classList.toggle("hidden", idx === null);
-    document.getElementById("touchHint").classList.toggle("hidden", idx !== null || pts.length < 2);
-    const showDay = tf === "WEEK" || (pts.length >= 2 && getTradingSessionKey(pts[0].timestampMs) !== getTradingSessionKey(pts[pts.length - 1].timestampMs)) || (tf !== "LIVE" && !getMarketSessionInfo().isOpen);
-
-    if (pt) {
-      const baseP = refPrice || pts[0].priceUsd;
-      const diff = pt.priceUsd - baseP;
-      const pct = baseP > 0 ? (diff / baseP) * 100 : 0;
-      const sgn = diff > cfg.thresh ? "+" : diff < -cfg.thresh ? "-" : "";
-      const diffIqd = fx ? ` | ${diff * fx >= 0.5 ? "+" : diff * fx <= -0.5 ? "-" : ""}${formatNumber(Math.abs(diff * fx), 0)} د.ع` : "";
-      document.getElementById("inspectorPrefix").textContent = idx !== null ? "النقطة المحددة:" : "آخر نقطة:";
-      document.getElementById("inspectorUsd").textContent = `$${formatNumber(pt.priceUsd, valDec)}`;
-      document.getElementById("inspectorIqd").textContent = fx ? `(${formatNumber(pt.priceUsd * fx, 0)} د.ع)` : "";
-      const iDiff = document.getElementById("inspectorDiff");
-      iDiff.textContent = `${primaryLabel}: ${sgn}$${formatNumber(Math.abs(diff), valDec)} (${sgn}${formatNumber(Math.abs(pct), 2)}%)${diffIqd}`;
-      iDiff.style.color = diff < -cfg.thresh ? "var(--trend-down)" : diff > cfg.thresh ? "var(--trend-up)" : "var(--text-muted)";
-      const tStr = showDay ? formatBaghdadDayClock(pt.timestampMs) : formatBaghdadClock(pt.timestampMs, true);
-      document.getElementById("inspectorTime").textContent = `التوقيت: ${tStr} (بغداد)`;
-    } else {
-      document.getElementById("inspectorUsd").textContent = "—";
-      document.getElementById("inspectorIqd").textContent = "";
-      document.getElementById("inspectorDiff").textContent = "";
-      document.getElementById("inspectorTime").textContent = "التوقيت: —";
-    }
-
-    // Axis footer & legend
-    document.getElementById("chartStartLabel").textContent = pts[0]
-      ? `البداية: ${showDay ? formatBaghdadDayClock(pts[0].timestampMs) : formatBaghdadClock(pts[0].timestampMs)}`
-      : "البداية: —";
-    document.getElementById("chartMidLabel").textContent = pts.length >= 3
-      ? (showDay ? formatBaghdadDayClock(pts[Math.floor(pts.length / 2)].timestampMs) : formatBaghdadClock(pts[Math.floor(pts.length / 2)].timestampMs))
-      : "";
-    document.getElementById("chartEndLabel").textContent = pts.length
-      ? `الأحدث: ${showDay ? formatBaghdadDayClock(pts[pts.length - 1].timestampMs) : formatBaghdadClock(pts[pts.length - 1].timestampMs)}`
-      : "الأحدث: —";
-
-    const minMaxEl = document.getElementById("chartPeriodMinMax");
-    minMaxEl.replaceChildren();
-    if (pts.length >= 2) {
-      const loP = Math.min(...pts.map((p) => p.priceUsd));
-      const hiP = Math.max(...pts.map((p) => p.priceUsd));
-      const sLo = document.createElement("span");
-      sLo.className = "mono delta-down";
-      sLo.textContent = `أدنى الفترة: $${formatNumber(loP, valDec)}${fx ? ` (${formatNumber(loP * fx, 0)} د.ع)` : ""}`;
-      const sHi = document.createElement("span");
-      sHi.className = "mono delta-up";
-      sHi.textContent = `أعلى الفترة: $${formatNumber(hiP, valDec)}${fx ? ` (${formatNumber(hiP * fx, 0)} د.ع)` : ""}`;
-      minMaxEl.appendChild(sLo);
-      minMaxEl.appendChild(sHi);
-    }
-
-    const legend = document.getElementById("chartLegend");
-    legend.replaceChildren();
-    if (baselines.open) {
-      const item = document.createElement("span");
-      item.className = "legend-item mono";
-      item.style.color = "var(--open-line)";
-      const dot = document.createElement("span");
-      dot.className = "legend-dot";
-      dot.style.background = "var(--open-line)";
-      item.appendChild(dot);
-      item.appendChild(document.createTextNode(`${baselines.openLabel}: $${formatNumber(baselines.open, valDec)}${fx ? ` (${formatNumber(baselines.open * fx, 0)} د.ع)` : ""}`));
-      legend.appendChild(item);
-    }
-    if (baselines.close) {
-      const item = document.createElement("span");
-      item.className = "legend-item mono";
-      item.style.color = "var(--close-line)";
-      const dot = document.createElement("span");
-      dot.className = "legend-dot";
-      dot.style.background = "var(--close-line)";
-      item.appendChild(dot);
-      item.appendChild(document.createTextNode(`${baselines.closeLabel}: $${formatNumber(baselines.close, valDec)}${fx ? ` (${formatNumber(baselines.close * fx, 0)} د.ع)` : ""}`));
-      legend.appendChild(item);
-    }
-
-    const histArr = tf === "WEEK" ? ms.weeklySeries : (tf === "LIVE" ? ms.series : ms.intradaySeries);
-    document.getElementById("chartLoadingOverlay").classList.toggle("hidden", !(tf !== "LIVE" && isFetchingHistory && (!histArr || histArr.length < 6)));
-    document.getElementById("chartEmptyOverlay").classList.toggle("hidden", pts.length > 0);
-    document.getElementById("chartSourceNote").textContent = tf !== "LIVE" && histArr?.length >= 6
-      ? `بيانات الفترة مسجلة (${pts.length} نقطة)`
-      : "";
-
-    drawCanvasChart(pts, refPrice, secPrice, primaryIsClose, metalKey, idx, cfg.thresh);
-  }
-
-  function drawCanvasChart(pts, refPrice, secPrice, primaryIsClose, metalKey, idx, thresh) {
-    const canvas = document.getElementById("priceChartCanvas");
-    const box = canvas.parentElement;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const w = box.clientWidth || 320;
-    const h = box.clientHeight || 220;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!pts.length) return;
-
-    const vals = pts.map((p) => p.priceUsd);
-    const dataMin = Math.min(...vals);
-    const dataMax = Math.max(...vals);
-    const floorSpan = metalKey === "SILVER" ? 0.02 : 0.25;
-    const boundedSec = secPrice && Math.abs(secPrice - (dataMin + dataMax) / 2) <= Math.max(dataMax - dataMin, floorSpan) * 2.5 ? secPrice : null;
-    const minV = Math.min(...[dataMin, refPrice, boundedSec].filter((v) => Number.isFinite(v)));
-    const maxV = Math.max(...[dataMax, refPrice, boundedSec].filter((v) => Number.isFinite(v)));
-    const rawSpan = Math.max(maxV - minV, floorSpan);
-    const pad = Math.max(rawSpan * 0.16, maxV * 0.0005, floorSpan * 0.35);
-    const lo = minV - pad;
-    const hi = maxV + pad;
-    const range = Math.max(hi - lo, 0.005);
-
-    const hInset = 12;
-    const topPad = 16;
-    const botPad = 16;
-    const usableW = Math.max(w - hInset * 2, 12);
-    const usableH = Math.max(h - topPad - botPad, 12);
-
-    const mapX = (i) => (pts.length <= 1 ? w - hInset : hInset + (i / (pts.length - 1)) * usableW);
-    const mapY = (p) => topPad + (1 - Math.max(0, Math.min(1, (p - lo) / range))) * usableH;
-
-    // Grid
-    ctx.save();
-    ctx.strokeStyle = "rgba(157, 180, 172, 0.16)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 5]);
-    [topPad, topPad + usableH * 0.5, topPad + usableH].forEach((y) => {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    });
-    ctx.restore();
-
-    // Secondary reference line
-    if (secPrice && secPrice >= lo && secPrice <= hi) {
-      ctx.save();
-      ctx.strokeStyle = primaryIsClose ? "rgba(245, 183, 73, 0.65)" : "rgba(79, 195, 247, 0.65)";
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash(primaryIsClose ? [7, 5] : [3, 4]);
-      const sy = mapY(secPrice);
-      ctx.beginPath();
-      ctx.moveTo(0, sy);
-      ctx.lineTo(w, sy);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Primary reference line
-    if (refPrice) {
-      ctx.save();
-      ctx.strokeStyle = primaryIsClose ? "#4FC3F7" : "#F5B749";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash(primaryIsClose ? [3, 4] : [8, 5]);
-      const ry = Math.max(topPad, Math.min(topPad + usableH, mapY(refPrice)));
-      ctx.beginPath();
-      ctx.moveTo(0, ry);
-      ctx.lineTo(w, ry);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const latest = vals[vals.length - 1];
-    const isDown = refPrice && latest - refPrice < -thresh;
-    const strokeCol = isDown ? "#F27C7C" : "#5AD19A";
-    const areaRgb = isDown ? "242, 124, 124" : "90, 209, 154";
-
-    const grad = ctx.createLinearGradient(0, topPad, 0, topPad + usableH);
-    grad.addColorStop(0, `rgba(${areaRgb}, 0.30)`);
-    grad.addColorStop(1, `rgba(${areaRgb}, 0.0)`);
-
-    ctx.beginPath();
-    pts.forEach((p, i) => {
-      const x = mapX(i);
-      const y = mapY(p.priceUsd);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.lineTo(mapX(pts.length - 1), topPad + usableH);
-    ctx.lineTo(mapX(0), topPad + usableH);
-    ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    ctx.beginPath();
-    pts.forEach((p, i) => {
-      const x = mapX(i);
-      const y = mapY(p.priceUsd);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.4;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.stroke();
-
-    // End dot
-    const ex = mapX(pts.length - 1);
-    const ey = mapY(latest);
-    ctx.beginPath();
-    ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${areaRgb}, 0.28)`;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ex, ey, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = strokeCol;
-    ctx.fill();
-
-    // Crosshair on inspected index
-    if (idx !== null && pts[idx]) {
-      const cx = mapX(idx);
-      const cy = mapY(pts[idx].priceUsd);
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 216, 107, 0.65)";
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(cx, topPad);
-      ctx.lineTo(cx, topPad + usableH);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, cy);
-      ctx.lineTo(w, cy);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255, 216, 107, 0.25)";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = "#FFD86B";
-      ctx.fill();
-    }
-
-    // Y-axis scale pills
-    const dec = metalKey === "SILVER" && range < 2.5 ? 3 : 2;
-    ctx.font = "600 10px 'JetBrains Mono', monospace";
-    [
-      { val: hi, y: 14 },
-      { val: (hi + lo) / 2, y: h / 2 + 3 },
-      { val: lo, y: h - 8 }
-    ].forEach((lbl) => {
-      const txt = `$${formatNumber(lbl.val, dec)}`;
-      const tw = ctx.measureText(txt).width + 8;
-      ctx.fillStyle = "rgba(14, 38, 39, 0.78)";
-      ctx.fillRect(6, lbl.y - 10, tw, 14);
-      ctx.fillStyle = "rgba(157, 180, 172, 0.9)";
-      ctx.fillText(txt, 10, lbl.y);
-    });
   }
 
   function renderInputsAndFx() {
@@ -1865,9 +1093,7 @@
     const ms = appState[metalKey];
     const fx = parsePositive(appState.fxInput);
     const curOz = parsePositive(ms.ozInput);
-    const prevOz = effectivePrevCloseOz(ms);
     const gramBase = curOz ? curOz / TROY_OUNCE_GRAMS : null;
-    const prevBase = prevOz ? prevOz / TROY_OUNCE_GRAMS : null;
 
     document.getElementById("popularTitle").textContent = metalKey === "GOLD"
       ? "أسعار الذهب الأكثر شعبية"
@@ -1909,18 +1135,6 @@
       pill.className = "popular-karat-pill";
       pill.textContent = metalKey === "GOLD" ? `عيار ${grade.label}` : `نقاوة ${grade.label}`;
       topRow.appendChild(pill);
-
-      if (usdPerG && prevBase && prevBase > 0) {
-        const dUsd = usdPerG - prevBase * grade.purity;
-        const pct = (dUsd / (prevBase * grade.purity)) * 100;
-        const sgn = dUsd > cfg.thresh ? 1 : dUsd < -cfg.thresh ? -1 : 0;
-        const arrow = sgn > 0 ? "▲ " : sgn < 0 ? "▼ " : "";
-        const pfx = sgn > 0 ? "+" : sgn < 0 ? "-" : "";
-        const dBadge = document.createElement("span");
-        dBadge.className = "mono tiny-text bold ltr " + (sgn > 0 ? "delta-up" : sgn < 0 ? "delta-down" : "tiny-muted");
-        dBadge.textContent = `${arrow}${pfx}${formatNumber(Math.abs(pct), 2)}%`;
-        topRow.appendChild(dBadge);
-      }
 
       const subEl = document.createElement("div");
       subEl.className = "tiny-text tiny-muted";
@@ -1977,7 +1191,6 @@
 
       card.addEventListener("click", () => {
         appState[metalKey].gradeVal = grade.value;
-        appState[metalKey].cmpGradeVal = grade.value;
         appState.activeHubTab = "PIECE";
         saveToStorage();
         renderAll();
@@ -2007,7 +1220,6 @@
     const ms = appState[metalKey];
     const fx = parsePositive(appState.fxInput);
     const curOz = parsePositive(ms.ozInput);
-    const prevOz = effectivePrevCloseOz(ms);
 
     document.getElementById("tableTitle").textContent = cfg.tableTitle;
     document.getElementById("tableHint").textContent = cfg.tableHint;
@@ -2021,7 +1233,6 @@
       if (g.value === ms.gradeVal) tr.classList.add("selected");
       tr.addEventListener("click", () => {
         appState[metalKey].gradeVal = g.value;
-        appState[metalKey].cmpGradeVal = g.value;
         appState.activeHubTab = "PIECE";
         saveToStorage();
         renderAll();
@@ -2038,22 +1249,12 @@
       tdPct.textContent = `${formatNumber(g.purity * 100, g.value === "999.9" ? 2 : 1)}%`;
 
       const valUsd = curOz ? (curOz / TROY_OUNCE_GRAMS) * g.purity : null;
-      const prevUsd = prevOz ? (prevOz / TROY_OUNCE_GRAMS) * g.purity : null;
       const tdUsd = document.createElement("td");
       tdUsd.className = "mono ltr";
       const mainUsd = document.createElement("span");
       mainUsd.textContent = valUsd ? formatNumber(valUsd, cfg.decimals) : "—";
       if (g.hot || g.value === ms.gradeVal) mainUsd.style.fontWeight = "700";
       tdUsd.appendChild(mainUsd);
-
-      if (valUsd && prevUsd) {
-        const dUsd = valUsd - prevUsd;
-        const deltaSpan = document.createElement("span");
-        const sgn = dUsd > cfg.thresh ? 1 : dUsd < -cfg.thresh ? -1 : 0;
-        deltaSpan.className = "delta-mini " + (sgn > 0 ? "delta-up" : sgn < 0 ? "delta-down" : "tiny-muted");
-        deltaSpan.textContent = `${sgn > 0 ? "+" : sgn < 0 ? "-" : ""}$${formatNumber(Math.abs(dUsd), cfg.decimals)}`;
-        tdUsd.appendChild(deltaSpan);
-      }
 
       tr.appendChild(tdGrade);
       tr.appendChild(tdPct);
@@ -2067,14 +1268,6 @@
         mainIqd.textContent = valIqd ? formatNumber(valIqd, 0) : "—";
         if (g.hot || g.value === ms.gradeVal) mainIqd.style.fontWeight = "700";
         tdIqd.appendChild(mainIqd);
-        if (valIqd && prevUsd) {
-          const dIqd = valIqd - prevUsd * fx;
-          const sgnI = dIqd > 0.5 ? 1 : dIqd < -0.5 ? -1 : 0;
-          const deltaSpan = document.createElement("span");
-          deltaSpan.className = "delta-mini " + (sgnI > 0 ? "delta-up" : sgnI < 0 ? "delta-down" : "tiny-muted");
-          deltaSpan.textContent = `${sgnI > 0 ? "+" : sgnI < 0 ? "-" : ""}${formatNumber(Math.abs(dIqd), 0)}`;
-          tdIqd.appendChild(deltaSpan);
-        }
         tr.appendChild(tdIqd);
       }
       tbody.appendChild(tr);
@@ -2101,7 +1294,6 @@
       btn.appendChild(subLbl);
       btn.addEventListener("click", () => {
         appState[metalKey].gradeVal = g.value;
-        appState[metalKey].cmpGradeVal = g.value;
         saveToStorage();
         renderAll();
       });
@@ -2253,7 +1445,7 @@
     document.getElementById("saveValuationBtn").disabled = !hasSummary;
     document.getElementById("shareInvoiceBtn").disabled = !hasSummary;
 
-    // Reverse budget (exact inverse with Making + Spread (% or fixed $/IQD), tax-free)
+    // Reverse budget
     document.getElementById("budgetHint").textContent = `يحسب الوزن التقريبي لـ ${res.grade.shortOpt} شامل المصنعية والسبريد المحددة أعلاه.`;
     document.getElementById("budgetCurrencySelect").value = ms.budgetCurrency;
     const bEl = document.getElementById("budgetInput");
@@ -2394,13 +1586,16 @@
   }
 
   function renderAll() {
-    document.body.className = appState.activeMetal === "SILVER" ? "theme-silver" : "theme-gold";
-    document.getElementById("tabGold").classList.toggle("active", appState.activeMetal === "GOLD");
-    document.getElementById("tabSilver").classList.toggle("active", appState.activeMetal === "SILVER");
+    const isSilver = appState.activeMetal === "SILVER";
+    document.body.className = isSilver ? "theme-silver" : "theme-gold";
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", isSilver ? "#040D1C" : "#050E1E");
+    document.getElementById("tabGold").classList.toggle("active", !isSilver);
+    document.getElementById("tabSilver").classList.toggle("active", isSilver);
     renderSyncBanner();
     renderPopularKarats();
     renderInputsAndFx();
-    renderPerformanceAndChart();
+    renderTradingViewAndOhlc();
     renderHubTabsAndPanels();
     renderGramTableAndPiece();
     renderSaved();
@@ -2429,12 +1624,12 @@
 
   function restartPolling() {
     clearInterval(pollTimer);
+    const delayMs = appState.pollSec === 1 ? 1000 : (appState.pollSec === 5 ? 5000 : 2000);
     pollTimer = setInterval(() => {
       if ((appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) && navigator.onLine) {
         fetchLivePrices(false);
-        refreshAllHistories(false);
       }
-    }, appState.pollSec === 1 ? 1000 : 5000);
+    }, delayMs);
   }
 
   // --- Event Listeners ---
@@ -2442,15 +1637,16 @@
     document.querySelectorAll(".metal-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         appState.activeMetal = btn.dataset.metal;
-        hoveredIndex = null;
         saveToStorage();
         renderAll();
+        fetchOhlcForActive(true);
       });
     });
 
     document.querySelectorAll(".poll-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        appState.pollSec = Number(btn.dataset.poll) === 1 ? 1 : 5;
+        const chosen = Number(btn.dataset.poll);
+        appState.pollSec = [1, 2, 5].includes(chosen) ? chosen : 2;
         appState.autoSync = true;
         saveToStorage();
         restartPolling();
@@ -2474,7 +1670,7 @@
       }
       saveToStorage();
       fetchLivePrices(true);
-      refreshAllHistories(true);
+      fetchOhlcForActive(true);
       renderAll();
     });
 
@@ -2509,14 +1705,6 @@
       showToast("تم تفريغ حقول القطعة الحالية");
     });
 
-    document.querySelectorAll(".scope-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        appState.perfScope = btn.dataset.scope;
-        saveToStorage();
-        renderPerformanceAndChart();
-      });
-    });
-
     document.getElementById("ozInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
       e.target.value = clean;
@@ -2526,82 +1714,32 @@
       renderAll();
     });
 
-    document.getElementById("prevCloseInput").addEventListener("input", (e) => {
-      const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
-      const ms = appState[appState.activeMetal];
-      ms.prevCloseOzInput = clean;
-      ms.prevCloseAuto = clean.trim().length === 0;
-      saveToStorage();
-      renderAll();
-    });
-
-    document.getElementById("weeklyPrevCloseInput").addEventListener("input", (e) => {
-      const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
-      const ms = appState[appState.activeMetal];
-      ms.weeklyPrevCloseOzInput = clean;
-      ms.weeklyPrevCloseAuto = clean.trim().length === 0;
-      saveToStorage();
-      renderAll();
-    });
-
-    document.getElementById("cmpGradeSelect").addEventListener("change", (e) => {
-      appState[appState.activeMetal].cmpGradeVal = e.target.value;
-      saveToStorage();
-      renderAll();
-    });
-
-    document.querySelectorAll(".base-btn").forEach((b) => {
+    // TradingView Timeframe & OHLC controls
+    document.querySelectorAll(".tv-tf-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        appState.chartBaseline = b.dataset.base;
-        hoveredIndex = null;
+        appState.chartTimeframe = migrateTimeframe(b.dataset.tf);
         saveToStorage();
-        renderChart();
+        renderTradingViewAndOhlc();
+        fetchOhlcForActive(true);
       });
     });
 
-    document.querySelectorAll(".tf-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        appState.chartTimeframe = b.dataset.tf;
-        hoveredIndex = null;
-        saveToStorage();
-        if (b.dataset.tf !== "LIVE") refreshAllHistories(false);
-        renderChart();
-      });
+    document.getElementById("refreshOhlcBtn").addEventListener("click", () => {
+      fetchOhlcForActive(true);
     });
 
-    document.getElementById("clearInspectBtn").addEventListener("click", () => {
-      hoveredIndex = null;
-      renderChart();
+    document.getElementById("tvFullscreenBtn").addEventListener("click", () => {
+      isFullscreenChart = true;
+      lastFullscreenTvKey = "";
+      document.getElementById("tvFullscreenOverlay").classList.remove("hidden");
+      renderTradingViewAndOhlc();
     });
 
-    // Interactive chart pointer scrub/tap
-    const canvasBox = document.getElementById("priceChartCanvas").parentElement;
-    let draggingChart = false;
-    function updateHoverFromEvent(clientX) {
-      const pts = lastRenderedChartPoints;
-      if (!pts.length) return;
-      const rect = canvasBox.getBoundingClientRect();
-      const usableW = Math.max(rect.width - 24, 1);
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 12) / usableW));
-      hoveredIndex = Math.round(ratio * (pts.length - 1));
-      renderChart();
-    }
-    canvasBox.addEventListener("pointerdown", (e) => {
-      if (!lastRenderedChartPoints.length) return;
-      draggingChart = true;
-      updateHoverFromEvent(e.clientX);
-    });
-    canvasBox.addEventListener("pointermove", (e) => {
-      if (!draggingChart) return;
-      updateHoverFromEvent(e.clientX);
-    });
-    window.addEventListener("pointerup", () => {
-      draggingChart = false;
-    });
-    window.addEventListener("pointercancel", () => {
-      draggingChart = false;
+    document.getElementById("tvCloseFullscreenBtn").addEventListener("click", () => {
+      isFullscreenChart = false;
+      lastFullscreenTvKey = "";
+      document.getElementById("tvFullscreenOverlay").classList.add("hidden");
+      document.getElementById("tv_fullscreen_container").replaceChildren();
     });
 
     // FX controls
@@ -2681,7 +1819,7 @@
           renderHubTabsAndPanels();
           document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
         } else if (jump === "market") {
-          document.getElementById("marketPerfSection").scrollIntoView({ behavior: "smooth", block: "start" });
+          document.getElementById("tradingViewCard").scrollIntoView({ behavior: "smooth", block: "start" });
         } else if (jump === "saved") {
           const savedCard = document.getElementById("savedCard");
           if (savedCard.classList.contains("hidden")) {
@@ -2834,15 +1972,17 @@
 
     window.addEventListener("online", () => {
       isOnline = true;
+      lastTvKey = "";
       fetchLivePrices(true);
-      refreshAllHistories(false);
+      fetchOhlcForActive(true);
       renderSyncBanner();
+      renderTradingViewAndOhlc();
     });
     window.addEventListener("offline", () => {
       isOnline = false;
       renderSyncBanner();
+      renderTradingViewAndOhlc();
     });
-    window.addEventListener("resize", () => renderChart());
 
     // iOS Add-to-Home-Screen prompt
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -2879,7 +2019,7 @@
     if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
       fetchLivePrices(true);
     }
-    refreshAllHistories(true);
+    fetchOhlcForActive(true);
   }
 
   if ("serviceWorker" in navigator) {

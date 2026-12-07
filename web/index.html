@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>حاسبة الذهب والفضة</title>
-  <meta name="description" content="حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي، الافتتاح والإغلاق اليومي والأسبوعي، السبريد، الشارت التفاعلي، والعمل بدون إنترنت." />
-  <meta name="theme-color" content="#071617" />
+  <meta name="description" content="حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي، شارت TradingView التفاعلي، قراءة OHLC، والعمل بدون إنترنت." />
+  <meta name="theme-color" content="#050E1E" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -54,8 +54,8 @@
         <span>حاسبة الأوزان</span>
       </button>
       <button type="button" class="quick-jump-btn" data-jump="market">
-        <span>📈</span>
-        <span>السوق والشارت</span>
+        <span>📊</span>
+        <span>شارت TradingView</span>
       </button>
       <button type="button" class="quick-jump-btn" data-jump="saved">
         <span>🔖</span>
@@ -87,7 +87,8 @@
           <div class="sync-controls-row">
             <div class="segmented-mini" role="group" aria-label="سرعة التحديث">
               <button type="button" class="poll-btn" data-poll="1">1ث</button>
-              <button type="button" class="poll-btn active" data-poll="5">5ث</button>
+              <button type="button" class="poll-btn active" data-poll="2">2ث</button>
+              <button type="button" class="poll-btn" data-poll="5">5ث</button>
             </div>
 
             <div class="sync-actions-right">
@@ -149,277 +150,88 @@
           <div id="popularSecondaryGrid" class="popular-grid-secondary"></div>
         </section>
 
-        <!-- Daily & Weekly Performance + Interactive Chart Card -->
-        <section id="marketPerfSection" class="card performance-card">
-          <div class="perf-header">
-            <div>
-              <h2 id="perfTitle" class="card-subtitle">أداء الذهب — الافتتاح والإغلاق اليومي والأسبوعي</h2>
-              <div class="perf-live-spot">
-                <span id="perfLiveRefLabel" class="tiny-bold accent-text">السعر المباشر:</span>
-                <span class="perf-spot-vals ltr">
-                  <span id="perfCurUsd" class="mono accent-highlight bold">—</span>
-                  <span id="perfCurIqd" class="mono small-iqd"></span>
-                </span>
+        <!-- TradingView Interactive Chart + OHLC + Popular Timeframes -->
+        <section id="tradingViewCard" class="card tv-card" aria-label="شارت TradingView وقراءة OHLC">
+          <div class="tv-header">
+            <div class="tv-header-left">
+              <h2 id="tvTitle" class="card-subtitle">شارت الذهب المباشر — TradingView</h2>
+              <div class="tv-badges-row">
+                <span id="tvSymbolBadge" class="tv-symbol-pill mono ltr">OANDA:XAUUSD</span>
+                <span id="marketOpenBadge" class="market-badge open">السوق مفتوح</span>
+                <span id="baghdadClock" class="tiny-muted mono">—</span>
               </div>
             </div>
-            <span id="marketOpenBadge" class="market-badge open">السوق مفتوح</span>
+            <button type="button" id="tvFullscreenBtn" class="tv-icon-btn" title="عرض الشارت بملء الشاشة">
+              <span>⛶</span>
+              <span>ملء الشاشة</span>
+            </button>
           </div>
 
-          <!-- Baghdad / UTC Market Schedule Box -->
-          <div class="inner-box session-box">
-            <div class="session-top">
-              <span id="sessionPhase" class="tiny-muted">—</span>
-              <span id="baghdadClock" class="mono accent-highlight tiny-bold">—</span>
+          <div class="tv-spot-row">
+            <div class="tv-spot-vals">
+              <span class="tiny-bold accent-text">السعر الفوري:</span>
+              <span class="tv-spot-vals ltr">
+                <span id="tvLiveSpotUsd" class="mono accent-highlight bold">—</span>
+                <span id="tvLiveSpotIqd" class="mono small-iqd"></span>
+              </span>
             </div>
-            <div class="session-times-grid">
-              <div class="session-mini-box">
-                <div class="tiny-muted">فتح البورصة الأسبوعي</div>
-                <div class="tiny-bold">الإثنين 01:00 ص (بغداد)</div>
-                <div class="ltr accent-text tiny-text">Sun 22:00 UTC</div>
-              </div>
-              <div class="session-mini-box">
-                <div class="tiny-muted">إغلاق البورصة الأسبوعي</div>
-                <div class="tiny-bold">السبت 01:00 ص (بغداد)</div>
-                <div class="ltr accent-text tiny-text">Fri 22:00 UTC</div>
-              </div>
-            </div>
+            <span id="sessionPhase" class="tiny-muted">—</span>
           </div>
 
-          <!-- Performance Scope Switcher -->
-          <div class="scope-switcher" role="group" aria-label="نطاق مقارنة الأداء">
-            <button type="button" class="scope-btn active" data-scope="BOTH">يومي وأسبوعي</button>
-            <button type="button" class="scope-btn" data-scope="DAILY">اليومي</button>
-            <button type="button" class="scope-btn" data-scope="WEEKLY">الأسبوعي</button>
-          </div>
-
-          <!-- Daily Open / Close / Gap & Comparison Panel -->
-          <div id="dailyPerfPanel" class="inner-box daily-panel">
-            <div class="panel-header-row">
-              <span class="accent-highlight tiny-bold">الأداء اليومي (الافتتاح والإغلاق اليومي)</span>
-              <span id="dailyCompareBadge" class="tiny-muted">مقارنة مع المباشر</span>
-            </div>
-
-            <div class="open-close-gap-grid">
-              <div class="mini-ref-col">
-                <div class="tiny-text tiny-muted">الافتتاح اليومي</div>
-                <div id="dailyOpenUsd" class="mono tiny-bold ltr">—</div>
-                <div id="dailyOpenIqd" class="mono tiny-iqd muted ltr"></div>
-              </div>
-              <div class="mini-ref-col">
-                <div class="tiny-text tiny-muted">الإغلاق اليومي السابق</div>
-                <div id="dailyCloseUsd" class="mono tiny-bold ltr">—</div>
-                <div id="dailyCloseIqd" class="mono tiny-iqd muted ltr"></div>
-              </div>
-              <div id="dailyGapBox" class="gap-cell">
-                <div class="tiny-text tiny-muted">الفرق (افتتاح ↔ إغلاق)</div>
-                <div id="dailyGapUsd" class="mono tiny-bold ltr">—</div>
-                <div id="dailyGapPct" class="mono tiny-text bold ltr"></div>
-                <div id="dailyGapIqd" class="mono tiny-iqd ltr"></div>
+          <!-- OHLC Live Readout Box -->
+          <div id="ohlcCard" class="inner-box ohlc-card">
+            <div class="ohlc-header">
+              <span id="ohlcTitle" class="tiny-bold accent-highlight">بيانات الشمعة OHLC • 15 دقيقة</span>
+              <div class="ohlc-right-meta">
+                <span id="ohlcChangeBadge" class="ohlc-change-pill mono ltr hidden"></span>
+                <button type="button" id="refreshOhlcBtn" class="ohlc-refresh-mini" title="تحديث قراءة OHLC">↻</button>
               </div>
             </div>
-
-            <div class="diff-tiles-grid">
-              <div id="tileVsOpen" class="diff-tile">
-                <div id="tileVsOpenTitle" class="tile-title">مقارنة المباشر مع الافتتاح اليومي</div>
-                <div id="vsOpenUsd" class="mono diff-main ltr">—</div>
-                <div id="vsOpenPct" class="mono diff-pct-badge hidden"></div>
-                <div id="vsOpenIqd" class="mono diff-iqd ltr"></div>
-                <hr class="divider-soft" />
-                <div class="tiny-muted">الافتتاح اليومي:</div>
-                <div id="refOpenUsd" class="mono tiny-bold ltr">—</div>
-                <div id="refOpenIqd" class="mono tiny-muted ltr"></div>
+            <div class="ohlc-grid ltr">
+              <div class="ohlc-cell">
+                <span class="ohlc-key">الافتتاح (O)</span>
+                <span id="ohlcOpenUsd" class="mono ohlc-usd">—</span>
+                <span id="ohlcOpenIqd" class="mono ohlc-iqd"></span>
               </div>
-              <div id="tileVsClose" class="diff-tile">
-                <div id="tileVsCloseTitle" class="tile-title">مقارنة المباشر مع الإغلاق اليومي</div>
-                <div id="vsCloseUsd" class="mono diff-main ltr">—</div>
-                <div id="vsClosePct" class="mono diff-pct-badge hidden"></div>
-                <div id="vsCloseIqd" class="mono diff-iqd ltr"></div>
-                <hr class="divider-soft" />
-                <div class="tiny-muted">الإغلاق اليومي:</div>
-                <div id="refCloseUsd" class="mono tiny-bold ltr">—</div>
-                <div id="refCloseIqd" class="mono tiny-muted ltr"></div>
+              <div class="ohlc-cell high-cell">
+                <span class="ohlc-key delta-up">الأعلى (H)</span>
+                <span id="ohlcHighUsd" class="mono ohlc-usd delta-up">—</span>
+                <span id="ohlcHighIqd" class="mono ohlc-iqd"></span>
               </div>
-            </div>
-
-            <!-- Day Low/High Bar -->
-            <div class="range-wrap-col">
-              <div class="range-bar-wrap ltr">
-                <div class="range-end">
-                  <div id="dayLowUsd" class="mono tiny-muted">أدنى: —</div>
-                  <div id="dayLowIqd" class="tiny-muted tiny-iqd"></div>
-                </div>
-                <div class="range-track">
-                  <div id="rangeFill" class="range-fill" style="width: 50%"></div>
-                </div>
-                <div class="range-end right">
-                  <div id="dayHighUsd" class="mono tiny-muted">أعلى: —</div>
-                  <div id="dayHighIqd" class="tiny-muted tiny-iqd"></div>
-                </div>
+              <div class="ohlc-cell low-cell">
+                <span class="ohlc-key delta-down">الأدنى (L)</span>
+                <span id="ohlcLowUsd" class="mono ohlc-usd delta-down">—</span>
+                <span id="ohlcLowIqd" class="mono ohlc-iqd"></span>
               </div>
-              <div class="tiny-text tiny-muted center-align">نطاق اليوم</div>
-            </div>
-          </div>
-
-          <!-- Weekly Open / Close / Gap & Comparison Panel -->
-          <div id="weeklyPerfPanel" class="inner-box weekly-panel">
-            <div class="panel-header-row wrap">
-              <div>
-                <div class="close-line-text tiny-bold">الأداء الأسبوعي (الافتتاح والإغلاق الأسبوعي)</div>
-                <div id="weeklyCompareBadge" class="tiny-text tiny-muted">مقارنة الافتتاح والإغلاق الأسبوعي مع السعر المباشر</div>
-              </div>
-              <div class="prev-close-row">
-                <span class="tiny-text tiny-muted">إغلاق الأسبوع: $</span>
-                <input id="weeklyPrevCloseInput" type="text" inputmode="decimal" class="mini-num-input ltr mono" placeholder="تلقائي" aria-label="أونصة إغلاق الأسبوع السابق" />
-              </div>
-            </div>
-
-            <div class="open-close-gap-grid">
-              <div class="mini-ref-col">
-                <div class="tiny-text tiny-muted">الافتتاح الأسبوعي</div>
-                <div id="weeklyOpenUsd" class="mono tiny-bold ltr">—</div>
-                <div id="weeklyOpenIqd" class="mono tiny-iqd muted ltr"></div>
-              </div>
-              <div class="mini-ref-col">
-                <div class="tiny-text tiny-muted">الإغلاق الأسبوعي السابق</div>
-                <div id="weeklyCloseUsd" class="mono tiny-bold ltr">—</div>
-                <div id="weeklyCloseIqd" class="mono tiny-iqd muted ltr"></div>
-              </div>
-              <div id="weeklyGapBox" class="gap-cell">
-                <div class="tiny-text tiny-muted">الفرق (افتتاح ↔ إغلاق)</div>
-                <div id="weeklyGapUsd" class="mono tiny-bold ltr">—</div>
-                <div id="weeklyGapPct" class="mono tiny-text bold ltr"></div>
-                <div id="weeklyGapIqd" class="mono tiny-iqd ltr"></div>
-              </div>
-            </div>
-
-            <div class="diff-tiles-grid">
-              <div id="tileVsWeeklyOpen" class="diff-tile">
-                <div id="tileVsWeeklyOpenTitle" class="tile-title">مقارنة المباشر مع الافتتاح الأسبوعي</div>
-                <div id="vsWeeklyOpenUsd" class="mono diff-main ltr">—</div>
-                <div id="vsWeeklyOpenPct" class="mono diff-pct-badge hidden"></div>
-                <div id="vsWeeklyOpenIqd" class="mono diff-iqd ltr"></div>
-                <hr class="divider-soft" />
-                <div class="tiny-muted">الافتتاح الأسبوعي:</div>
-                <div id="refWeeklyOpenUsd" class="mono tiny-bold ltr">—</div>
-                <div id="refWeeklyOpenIqd" class="mono tiny-muted ltr"></div>
-              </div>
-              <div id="tileVsWeeklyClose" class="diff-tile">
-                <div id="tileVsWeeklyCloseTitle" class="tile-title">مقارنة المباشر مع الإغلاق الأسبوعي</div>
-                <div id="vsWeeklyCloseUsd" class="mono diff-main ltr">—</div>
-                <div id="vsWeeklyClosePct" class="mono diff-pct-badge hidden"></div>
-                <div id="vsWeeklyCloseIqd" class="mono diff-iqd ltr"></div>
-                <hr class="divider-soft" />
-                <div class="tiny-muted">الإغلاق الأسبوعي:</div>
-                <div id="refWeeklyCloseUsd" class="mono tiny-bold ltr">—</div>
-                <div id="refWeeklyCloseIqd" class="mono tiny-muted ltr"></div>
-              </div>
-            </div>
-
-            <!-- Week Low/High Bar -->
-            <div class="range-wrap-col">
-              <div class="range-bar-wrap ltr">
-                <div class="range-end">
-                  <div id="weekLowUsd" class="mono tiny-muted">أدنى: —</div>
-                  <div id="weekLowIqd" class="tiny-muted tiny-iqd"></div>
-                </div>
-                <div class="range-track">
-                  <div id="weekRangeFill" class="range-fill" style="width: 50%"></div>
-                </div>
-                <div class="range-end right">
-                  <div id="weekHighUsd" class="mono tiny-muted">أعلى: —</div>
-                  <div id="weekHighIqd" class="tiny-muted tiny-iqd"></div>
-                </div>
-              </div>
-              <div class="tiny-text tiny-muted center-align">نطاق الأسبوع</div>
-            </div>
-          </div>
-
-          <!-- Gram Comparison -->
-          <div class="inner-box gram-cmp-box">
-            <div class="accent-highlight label-title">مقارنة الغرام: اليوم مقابل الإغلاق السابق</div>
-            <div class="gram-cmp-controls">
-              <select id="cmpGradeSelect" class="compact-select" aria-label="عيار المقارنة"></select>
-              <div class="prev-close-input-wrap">
-                <div class="prev-close-row">
-                  <span class="tiny-muted">أونصة الإغلاق: $</span>
-                  <input id="prevCloseInput" type="text" inputmode="decimal" class="mini-num-input ltr mono" placeholder="تلقائي" aria-label="أونصة الإغلاق اليومي السابق" />
-                </div>
-                <div id="prevCloseIqdHint" class="tiny-muted right-align"></div>
-              </div>
-            </div>
-            <div class="gram-cmp-cols">
-              <div class="gram-cmp-col">
-                <div class="tiny-muted">سعر الغرام عند الإغلاق</div>
-                <div id="cmpPrevUsd" class="mono bold ltr">—</div>
-                <div id="cmpPrevIqd" class="mono tiny-muted ltr"></div>
-              </div>
-              <div class="gram-cmp-col">
-                <div class="tiny-muted">سعر الغرام اليوم</div>
-                <div id="cmpNowUsd" class="mono bold ltr">—</div>
-                <div id="cmpNowIqd" class="mono tiny-muted ltr"></div>
-              </div>
-              <div id="cmpDiffBox" class="gram-cmp-col">
-                <div class="tiny-muted">فارق الغرام</div>
-                <div id="cmpDiffUsd" class="mono bold ltr">—</div>
-                <div id="cmpDiffIqd" class="mono tiny-muted ltr"></div>
+              <div class="ohlc-cell close-cell">
+                <span class="ohlc-key accent-highlight">الإغلاق (C)</span>
+                <span id="ohlcCloseUsd" class="mono ohlc-usd accent-highlight">—</span>
+                <span id="ohlcCloseIqd" class="mono ohlc-iqd"></span>
               </div>
             </div>
           </div>
 
-          <!-- Interactive Price Chart -->
-          <div class="inner-box chart-section">
-            <div class="chart-top-header">
-              <span id="chartTitleText" class="tiny-muted">الذهب • مباشر (آخر 45 نقطة)</span>
-              <span id="chartHeaderDelta" class="mono tiny-bold ltr"></span>
-            </div>
-
-            <div class="chart-controls-wrap">
-              <div class="chip-group" role="group" aria-label="خط المرجع">
-                <button type="button" class="base-btn active" data-base="OPEN">الافتتاح</button>
-                <button type="button" class="base-btn" data-base="PREV_CLOSE">الإغلاق السابق</button>
-              </div>
-              <div class="chip-group" role="group" aria-label="الإطار الزمني">
-                <button type="button" class="tf-btn active" data-tf="LIVE">مباشر</button>
-                <button type="button" class="tf-btn" data-tf="ONE_HOUR">1س</button>
-                <button type="button" class="tf-btn" data-tf="FOUR_HOURS">4س</button>
-                <button type="button" class="tf-btn" data-tf="DAY">اليوم</button>
-                <button type="button" class="tf-btn" data-tf="WEEK">أسبوعي</button>
-              </div>
-            </div>
-
-            <div id="inspectorBar" class="inspector-bar">
-              <div class="inspector-main">
-                <div class="inspector-price-col">
-                  <div class="inspector-price-line">
-                    <span id="inspectorPrefix" class="tiny-muted">آخر نقطة:</span>
-                    <span id="inspectorUsd" class="mono bold ltr">—</span>
-                    <span id="inspectorIqd" class="mono accent-highlight tiny-bold ltr"></span>
-                  </div>
-                  <div id="inspectorDiff" class="mono tiny-bold ltr"></div>
-                </div>
-                <button type="button" id="clearInspectBtn" class="btn-clear-inspect hidden">✕ إلغاء</button>
-              </div>
-              <div class="inspector-time-row">
-                <span id="inspectorTime" class="accent-highlight tiny-bold">التوقيت: —</span>
-                <span id="touchHint" class="tiny-muted">👆 المس أو اسحب للمعاينة</span>
-              </div>
-            </div>
-
-            <div class="chart-canvas-box ltr">
-              <canvas id="priceChartCanvas" aria-label="الرسم البياني التفاعلي للأسعار"></canvas>
-              <div id="chartLoadingOverlay" class="chart-overlay hidden">جارٍ تحميل حركة السوق...</div>
-              <div id="chartEmptyOverlay" class="chart-overlay hidden">سيظهر الشارت تلقائياً عند توفر سعر الأونصة</div>
-            </div>
-
-            <div class="chart-axis-times">
-              <span id="chartStartLabel" class="tiny-muted">البداية: —</span>
-              <span id="chartMidLabel" class="tiny-muted"></span>
-              <span id="chartEndLabel" class="tiny-muted">الأحدث: —</span>
-            </div>
-            <div id="chartPeriodMinMax" class="chart-period-minmax ltr"></div>
-            <div id="chartLegend" class="chart-legend"></div>
-            <div id="chartSourceNote" class="tiny-muted"></div>
+          <!-- 8 Popular Timeframes -->
+          <div class="tv-tf-grid" role="group" aria-label="المدد الزمنية الشائعة للشارت">
+            <button type="button" class="tv-tf-btn" data-tf="M1">1د</button>
+            <button type="button" class="tv-tf-btn" data-tf="M5">5د</button>
+            <button type="button" class="tv-tf-btn active" data-tf="M15">15د</button>
+            <button type="button" class="tv-tf-btn" data-tf="H1">1س</button>
+            <button type="button" class="tv-tf-btn" data-tf="H4">4س</button>
+            <button type="button" class="tv-tf-btn" data-tf="D1">يومي</button>
+            <button type="button" class="tv-tf-btn" data-tf="W1">أسبوعي</button>
+            <button type="button" class="tv-tf-btn" data-tf="MO1">شهري</button>
           </div>
+
+          <!-- Embedded TradingView Widget Container -->
+          <div class="tv-widget-box ltr">
+            <div id="tv_chart_container" class="tv-chart-mount"></div>
+            <div id="tvOfflineOverlay" class="tv-offline-overlay hidden">
+              <strong class="accent-highlight">شارت TradingView غير متاح بدون إنترنت</strong>
+              <span>تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.</span>
+            </div>
+          </div>
+          <div id="ohlcSourceNote" class="tiny-muted"></div>
         </section>
       </div>
 
@@ -612,7 +424,7 @@
           <!-- Panel 3: Gram Rates Table (5 Karats / Purities Only) -->
           <div id="hubPanelTable" class="hub-panel hidden">
             <h3 id="tableTitle" class="card-subtitle accent-highlight">سعر الغرام لكل عيار</h3>
-            <p id="tableHint" class="tiny-muted">العيارات المعتمدة (24 و22 و21 و18 و9) مع الفارق مقابل الإغلاق السابق. اضغط على أي عيار لفتحه في الحاسبة.</p>
+            <p id="tableHint" class="tiny-muted">عيارات الذهب المعتمدة (24، 22، 21، 18، 9) بالدولار والدينار العراقي. اضغط على أي عيار لفتحه في الحاسبة.</p>
             <div class="rates-table-wrap">
               <table class="rates-table">
                 <thead>
@@ -634,7 +446,7 @@
             <div class="ingot-section">
               <div class="ingot-header">
                 <span id="ozLabel" class="muted-label">سعر أونصة الذهب بالدولار</span>
-                <span id="ozBadge" class="accent-pill">مباشر (5ث)</span>
+                <span id="ozBadge" class="accent-pill">مباشر (2ث)</span>
               </div>
               <div class="ingot-card ltr">
                 <div class="ingot-sheen" aria-hidden="true"></div>
@@ -735,8 +547,20 @@
     </div>
   </main>
 
+  <div id="tvFullscreenOverlay" class="tv-fullscreen-overlay hidden" role="dialog" aria-modal="true" aria-label="شارت TradingView بملء الشاشة">
+    <div class="tv-fullscreen-bar">
+      <div class="tv-badges-row">
+        <span id="tvFullscreenTitle" class="card-subtitle accent-highlight">شارت TradingView</span>
+        <span id="tvFullscreenSymbol" class="tv-symbol-pill mono ltr">OANDA:XAUUSD</span>
+      </div>
+      <button type="button" id="tvCloseFullscreenBtn" class="tv-icon-btn">✕ إغلاق</button>
+    </div>
+    <div id="tv_fullscreen_container" class="tv-fullscreen-chart ltr"></div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="https://s3.tradingview.com/tv.js" async></script>
   <script src="./app.js"></script>
 </body>
 </html>

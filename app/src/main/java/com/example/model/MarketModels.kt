@@ -4,6 +4,7 @@ const val TROY_OUNCE_GRAMS = 31.1034768
 
 enum class MetalType(
   val symbol: String,
+  val tvSymbol: String,
   val arabicName: String,
   val ozLabel: String,
   val tableTitle: String,
@@ -13,39 +14,35 @@ enum class MetalType(
   val gradeLabel: String,
   val pureLabel: String,
   val defaultGrade: String,
-  val defaultCmpGrade: String,
   val decimals: Int,
-  val deltaThreshold: Double,
 ) {
   GOLD(
     symbol = "XAU",
+    tvSymbol = "OANDA:XAUUSD",
     arabicName = "الذهب",
     ozLabel = "سعر أونصة الذهب بالدولار",
     tableTitle = "سعر الغرام لكل عيار",
-    tableHint = "عيارات الذهب المعتمدة (24، 22، 21، 18، 9) مع الفارق مقابل الإغلاق السابق.",
+    tableHint = "عيارات الذهب المعتمدة (24، 22، 21، 18، 9) بالدولار والدينار العراقي.",
     gradeColumnLabel = "العيار",
     pieceTitle = "قيمة قطعة ذهب",
     gradeLabel = "العيار",
     pureLabel = "الذهب الخالص (عيار 24):",
     defaultGrade = "21",
-    defaultCmpGrade = "21",
     decimals = 2,
-    deltaThreshold = 0.005,
   ),
   SILVER(
     symbol = "XAG",
+    tvSymbol = "OANDA:XAGUSD",
     arabicName = "الفضة",
     ozLabel = "سعر أونصة الفضة بالدولار",
     tableTitle = "سعر الغرام حسب النقاوة",
-    tableHint = "عيارات الفضة الخمسة المعتمدة (999.9، 999، 925، 900، 800) مع الفارق مقابل الإغلاق السابق.",
+    tableHint = "عيارات الفضة الخمسة المعتمدة (999.9، 999، 925، 900، 800) بالدولار والدينار.",
     gradeColumnLabel = "النقاوة",
     pieceTitle = "قيمة قطعة / سبيكة فضة",
     gradeLabel = "درجة النقاوة",
     pureLabel = "الفضة الخالصة (999):",
     defaultGrade = "925",
-    defaultCmpGrade = "925",
     decimals = 3,
-    deltaThreshold = 0.0005,
   );
 
   val grades: List<GradeSpec> by lazy {
@@ -147,17 +144,23 @@ enum class FxSource(
   ),
 }
 
-enum class ChartTimeframe(val label: String, val statusLabel: String) {
-  LIVE("مباشر", "مباشر (آخر 45 نقطة)"),
-  ONE_HOUR("1س", "حركة السوق (آخر ساعة)"),
-  FOUR_HOURS("4س", "حركة السوق (آخر 4 ساعات)"),
-  DAY("اليوم", "أداء السوق (الجلسة اليومية)"),
-  WEEK("أسبوعي", "أداء السوق (آخر أسبوع تداول)"),
-}
-
-enum class ChartBaseline(val label: String) {
-  OPEN("الافتتاح"),
-  PREV_CLOSE("الإغلاق السابق"),
+enum class ChartTimeframe(
+  val label: String,
+  val tvInterval: String,
+  val yahooRange: String,
+  val yahooInterval: String,
+  val binanceInterval: String,
+  val ohlcGroupSize: Int,
+  val statusLabel: String,
+) {
+  M1("1د", "1", "1d", "1m", "1m", 1, "دقيقة واحدة (1m)"),
+  M5("5د", "5", "5d", "5m", "5m", 1, "5 دقائق (5m)"),
+  M15("15د", "15", "5d", "15m", "15m", 1, "15 دقيقة (15m)"),
+  H1("1س", "60", "1mo", "1h", "1h", 1, "ساعة واحدة (1h)"),
+  H4("4س", "240", "1mo", "1h", "4h", 4, "4 ساعات (4h)"),
+  D1("يومي", "D", "6mo", "1d", "1d", 1, "يومي (1D)"),
+  W1("أسبوعي", "W", "2y", "1wk", "1w", 1, "أسبوعي (1W)"),
+  MO1("شهري", "M", "5y", "1mo", "1M", 1, "شهري (1M)"),
 }
 
 enum class ConnectionMode {
@@ -182,18 +185,32 @@ data class WeightChipSpec(
   val label: String,
 )
 
-data class PricePoint(
-  val priceUsd: Double,
-  val timestampMs: Long,
+data class OhlcBar(
+  val openUsd: Double,
+  val highUsd: Double,
+  val lowUsd: Double,
+  val closeUsd: Double,
+  val timestampMs: Long = 0L,
+)
+
+data class OhlcSnapshotUi(
+  val openUsdText: String = "—",
+  val openIqdText: String = "",
+  val highUsdText: String = "—",
+  val highIqdText: String = "",
+  val lowUsdText: String = "—",
+  val lowIqdText: String = "",
+  val closeUsdText: String = "—",
+  val closeIqdText: String = "",
+  val changeSign: Int = 0,
+  val changePctText: String = "",
+  val timeframeLabel: String = "",
+  val sourceLabel: String = "",
+  val isLoading: Boolean = false,
 )
 
 data class MetalState(
   val ozInput: String = "",
-  val prevCloseOzInput: String = "",
-  val prevCloseAuto: Boolean = true,
-  val weeklyPrevCloseOzInput: String = "",
-  val weeklyPrevCloseAuto: Boolean = true,
-  val cmpGradeVal: String = "21",
   val wtInput: String = "",
   val weightUnit: WeightUnit = WeightUnit.GRAM,
   val gradeVal: String = "21",
@@ -206,34 +223,14 @@ data class MetalState(
   val spreadCurrency: MakingCurrency = MakingCurrency.USD,
   val budgetInput: String = "",
   val budgetCurrency: MakingCurrency = MakingCurrency.IQD,
-  val dayKey: String = "",
-  val openOz: Double? = null,
-  val highOz: Double? = null,
-  val lowOz: Double? = null,
   val lastSeenOz: Double? = null,
   val marketBidUsd: Double? = null,
   val marketAskUsd: Double? = null,
-  val series: List<PricePoint> = emptyList(),
-  val weekKey: String = "",
-  val weeklyOpenOz: Double? = null,
-  val weeklyPrevCloseOz: Double? = null,
-  val weeklyHighOz: Double? = null,
-  val weeklyLowOz: Double? = null,
-  val weeklySeries: List<PricePoint> = emptyList(),
-  val weeklyHistorySource: String = "",
-  val weeklyHistorySyncedAtMs: Long = 0L,
-  val intradaySeries: List<PricePoint> = emptyList(),
-  val intradayHistorySource: String = "",
-  val intradayHistorySyncedAtMs: Long = 0L,
 )
 
 data class CachedMarketSnapshot(
   val goldOzUsd: Double? = null,
   val silverOzUsd: Double? = null,
-  val goldPrevCloseUsd: Double? = null,
-  val silverPrevCloseUsd: Double? = null,
-  val goldOpenUsd: Double? = null,
-  val silverOpenUsd: Double? = null,
   val usdToIqdApi: Double? = null,
   val goldSource: String? = null,
   val silverSource: String? = null,
@@ -269,52 +266,23 @@ data class ReverseBudgetResult(
 data class PersistedAppState(
   val activeMetal: MetalType = MetalType.GOLD,
   val autoSync: Boolean = true,
-  val pollSec: Int = 5,
-  val chartTimeframe: ChartTimeframe = ChartTimeframe.LIVE,
-  val chartBaseline: ChartBaseline = ChartBaseline.OPEN,
+  val pollSec: Int = 2,
+  val chartTimeframe: ChartTimeframe = ChartTimeframe.M15,
   val fxAuto: Boolean = true,
   val fxSource: FxSource = FxSource.MARKET,
   val lastSyncTime: String = "",
   val fxInput: String = "1671",
   val fxApiRate: String = "",
-  val gold: MetalState = MetalState(
-    cmpGradeVal = MetalType.GOLD.defaultCmpGrade,
-    gradeVal = MetalType.GOLD.defaultGrade,
-  ),
-  val silver: MetalState = MetalState(
-    cmpGradeVal = MetalType.SILVER.defaultCmpGrade,
-    gradeVal = MetalType.SILVER.defaultGrade,
-  ),
+  val gold: MetalState = MetalState(gradeVal = MetalType.GOLD.defaultGrade),
+  val silver: MetalState = MetalState(gradeVal = MetalType.SILVER.defaultGrade),
   val savedValuations: List<SavedValuationItem> = emptyList(),
 )
 
 data class MetalQuote(
   val priceUsd: Double,
-  val prevCloseUsd: Double? = null,
-  val openUsd: Double? = null,
   val bidUsd: Double? = null,
   val askUsd: Double? = null,
   val source: String,
-)
-
-data class WeeklyChartHistory(
-  val points: List<PricePoint>,
-  val openPriceUsd: Double? = null,
-  val prevClosePriceUsd: Double? = null,
-  val latestDayOpenUsd: Double? = null,
-  val dayHighUsd: Double? = null,
-  val dayLowUsd: Double? = null,
-  val weeklyHighUsd: Double? = null,
-  val weeklyLowUsd: Double? = null,
-  val source: String,
-  val isFuturesBasis: Boolean = false,
-)
-
-data class ChartBaselines(
-  val sessionOpen: Double?,
-  val sessionClose: Double?,
-  val openLabel: String,
-  val closeLabel: String,
 )
 
 data class MarketSessionInfo(
@@ -332,51 +300,7 @@ data class GramTableRow(
   val grade: GradeSpec,
   val purityPctText: String,
   val usdPerGramText: String,
-  val usdDeltaText: String?,
-  val usdDeltaSign: Int,
   val iqdPerGramText: String,
-  val iqdDeltaText: String?,
-  val iqdDeltaSign: Int,
-)
-
-data class GramComparisonUi(
-  val prevUsdText: String,
-  val prevIqdText: String,
-  val nowUsdText: String,
-  val nowIqdText: String,
-  val diffUsdText: String,
-  val diffIqdText: String,
-  val trendSign: Int,
-)
-
-data class OunceComparisonSideUi(
-  val refUsdText: String = "—",
-  val refIqdText: String = "",
-  val diffUsdText: String = "—",
-  val diffPctText: String = "",
-  val diffIqdText: String = "",
-  val trendSign: Int = 0,
-)
-
-data class OuncePerformanceUi(
-  val curUsdText: String = "—",
-  val curIqdText: String = "",
-  val dailyOpenUsdText: String = "—",
-  val dailyOpenIqdText: String = "",
-  val dailyCloseUsdText: String = "—",
-  val dailyCloseIqdText: String = "",
-  val dailyOpenVsClose: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val vsOpen: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val vsPrevClose: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val weeklyOpenUsdText: String = "—",
-  val weeklyOpenIqdText: String = "",
-  val weeklyCloseUsdText: String = "—",
-  val weeklyCloseIqdText: String = "",
-  val weeklyOpenVsClose: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val vsWeeklyOpen: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val vsWeeklyPrevClose: OunceComparisonSideUi = OunceComparisonSideUi(),
-  val weeklyHighUsdText: String = "—",
-  val weeklyLowUsdText: String = "—",
 )
 
 data class PieceBreakdownUi(
@@ -418,8 +342,6 @@ data class PopularKaratUi(
   val subtitle: String,
   val usdPerGramText: String,
   val iqdPerGramText: String,
-  val deltaText: String?,
-  val deltaSign: Int,
   val benchmarkLabel: String? = null,
   val benchmarkUsdText: String? = null,
   val benchmarkIqdText: String? = null,
