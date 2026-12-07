@@ -542,7 +542,6 @@ private fun TradingViewWebViewBox(
           setBackgroundColor(bgInt)
           settings.javaScriptEnabled = true
           settings.domStorageEnabled = true
-          settings.databaseEnabled = true
           settings.useWideViewPort = true
           settings.loadWithOverviewMode = true
           settings.cacheMode = WebSettings.LOAD_DEFAULT
@@ -594,11 +593,12 @@ private fun buildTradingViewHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <style>
-    html, body, #tv_chart_wrap, .tradingview-widget-container {
+    html, body, #tv_chart_wrap, .tradingview-widget-container, iframe {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
+      border: 0;
       overflow: hidden;
       background-color: $bgHex;
     }
@@ -608,30 +608,48 @@ private fun buildTradingViewHtml(
   <div class="tradingview-widget-container">
     <div id="tv_chart_wrap"></div>
   </div>
-  <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+  <script type="text/javascript">
+    function mountFallbackIframe() {
+      var wrap = document.getElementById("tv_chart_wrap");
+      if (!wrap) return;
+      var toolbarHex = "${surfaceHex.removePrefix("#")}";
+      var src = "https://s3.tradingview.com/widgetembed/?frameElementId=tv_android_frame"
+        + "&symbol=" + encodeURIComponent("$symbol")
+        + "&interval=" + encodeURIComponent("$interval")
+        + "&hidesidetoolbar=1&hidetoptoolbar=0&symboledit=0&saveimage=0"
+        + "&toolbarbg=" + encodeURIComponent(toolbarHex)
+        + "&theme=dark&style=1&timezone=Asia%2FBaghdad&locale=ar_AE";
+      wrap.innerHTML = '<iframe src="' + src + '" allowtransparency="true" allowfullscreen="true"></iframe>';
+    }
+  </script>
+  <script type="text/javascript" src="https://s3.tradingview.com/tv.js" onerror="mountFallbackIframe()"></script>
   <script type="text/javascript">
     (function() {
-      if (typeof TradingView !== 'undefined') {
-        new TradingView.widget({
-          autosize: true,
-          symbol: "$symbol",
-          interval: "$interval",
-          timezone: "Asia/Baghdad",
-          theme: "dark",
-          style: "1",
-          locale: "ar_AE",
-          toolbar_bg: "$surfaceHex",
-          backgroundColor: "$bgHex",
-          gridColor: "rgba(35, 67, 120, 0.28)",
-          enable_publishing: false,
-          hide_top_toolbar: false,
-          hide_legend: false,
-          save_image: false,
-          allow_symbol_change: false,
-          withdateranges: false,
-          container_id: "tv_chart_wrap"
-        });
+      if (typeof TradingView !== 'undefined' && typeof TradingView.widget === 'function') {
+        try {
+          new TradingView.widget({
+            autosize: true,
+            symbol: "$symbol",
+            interval: "$interval",
+            timezone: "Asia/Baghdad",
+            theme: "dark",
+            style: "1",
+            locale: "ar_AE",
+            toolbar_bg: "$surfaceHex",
+            backgroundColor: "$bgHex",
+            gridColor: "rgba(35, 67, 120, 0.28)",
+            enable_publishing: false,
+            hide_top_toolbar: false,
+            hide_legend: false,
+            save_image: false,
+            allow_symbol_change: false,
+            withdateranges: false,
+            container_id: "tv_chart_wrap"
+          });
+          return;
+        } catch (e) {}
       }
+      mountFallbackIframe();
     })();
   </script>
 </body>

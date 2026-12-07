@@ -303,6 +303,20 @@ class MetalPriceRepository(private val context: Context) {
         maxPrice = maxPrice,
       )
       if (binanceResult != null) return@withContext binanceResult
+
+      val coinbaseResult = fetchCoinbaseOhlc(
+        timeframe = timeframe,
+        minPrice = minPrice,
+        maxPrice = maxPrice,
+      )
+      if (coinbaseResult != null) return@withContext coinbaseResult
+    } else {
+      val cgResult = fetchCoinGeckoSilverOhlc(
+        timeframe = timeframe,
+        minPrice = minPrice,
+        maxPrice = maxPrice,
+      )
+      if (cgResult != null) return@withContext cgResult
     }
 
     null
@@ -391,8 +405,13 @@ class MetalPriceRepository(private val context: Context) {
     minPrice: Double,
     maxPrice: Double,
   ): Pair<OhlcBar, String>? {
+    val cooldownKey = "binance:klines"
+    if (isSourceCoolingDown(cooldownKey)) return null
     val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=$interval&limit=6"
-    val body = getLiveBody(url) ?: return null
+    val body = getLiveBody(url) ?: run {
+      markSourceFailed(cooldownKey, 45_000L)
+      return null
+    }
     val bars = parseBinanceOhlcBars(body)
     val latest = GoldSilverMath.extractLatestOhlcFromBars(
       bars = bars,
@@ -400,7 +419,72 @@ class MetalPriceRepository(private val context: Context) {
       maxPrice = maxPrice,
       groupSize = 1,
     ) ?: return null
+    clearSourceFailed(cooldownKey)
     return latest to "Binance:$pair"
+  }
+
+  private fun fetchCoinbaseOhlc(
+    timeframe: ChartTimeframe,
+    minPrice: Double,
+    maxPrice: Double,
+  ): Pair<OhlcBar, String>? {
+    val cooldownKey = "coinbase:candles"
+    if (isSourceCoolingDown(cooldownKey)) return null
+    val (granularity, groupSize) = when (timeframe) {
+      ChartTimeframe.M1 -> 60 to 1
+      ChartTimeframe.M5 -> 300 to 1
+      ChartTimeframe.M15 -> 900 to 1
+      ChartTimeframe.H1 -> 3600 to 1
+      ChartTimeframe.H4 -> 3600 to 4
+      ChartTimeframe.D1 -> 86400 to 1
+      ChartTimeframe.W1 -> 86400 to 7
+      ChartTimeframe.MO1 -> 86400 to 30
+    }
+    val url = "https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=$granularity"
+    val body = getBodyWithClient(httpClient, url) ?: run {
+      markSourceFailed(cooldownKey, 45_000L)
+      return null
+    }
+    val bars = parseCoinbaseOhlcBars(body)
+    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+      bars = bars,
+      minPrice = minPrice,
+      maxPrice = maxPrice,
+      groupSize = groupSize,
+    ) ?: return null
+    clearSourceFailed(cooldownKey)
+    return latest to "Coinbase:PAXG"
+  }
+
+  private fun fetchCoinGeckoSilverOhlc(
+    timeframe: ChartTimeframe,
+    minPrice: Double,
+    maxPrice: Double,
+  ): Pair<OhlcBar, String>? {
+    val cooldownKey = "coingecko:kag-ohlc"
+    if (isSourceCoolingDown(cooldownKey)) return null
+    val days = when (timeframe) {
+      ChartTimeframe.M1, ChartTimeframe.M5, ChartTimeframe.M15 -> "1"
+      ChartTimeframe.H1 -> "7"
+      ChartTimeframe.H4 -> "14"
+      ChartTimeframe.D1 -> "30"
+      ChartTimeframe.W1 -> "90"
+      ChartTimeframe.MO1 -> "180"
+    }
+    val url = "https://api.coingecko.com/api/v3/coins/kinesis-silver/ohlc?vs_currency=usd&days=$days"
+    val body = getBodyWithClient(httpClient, url) ?: run {
+      markSourceFailed(cooldownKey, 45_000L)
+      return null
+    }
+    val bars = parseCoinGeckoOhlcBars(body)
+    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+      bars = bars,
+      minPrice = minPrice,
+      maxPrice = maxPrice,
+      groupSize = 1,
+    ) ?: return null
+    clearSourceFailed(cooldownKey)
+    return latest to "KAG / XAGUSD"
   }
 
   private fun getBodyWithClient(client: OkHttpClient, url: String): String? {
@@ -483,6 +567,40 @@ class MetalPriceRepository(private val context: Context) {
           }
         }
       }
+    }.getOrElse { emptyList() }
+
+    fun parseCoinbaseOhlcBars(body: String): List<OhlcBar> = runCatching {
+      val arr = JSONArray(body)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val bar = arr.optJSONArray(i) ?: continue
+          val tsMs = bar.optLong(0, 0L) * 1000L
+          val l = bar.optDouble(1, Double.NaN)
+          val h = bar.optDouble(2, Double.NaN)
+          val o = bar.optDouble(3, Double.NaN)
+          val c = bar.optDouble(4, Double.NaN)
+          if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && tsMs > 0L) {
+            add(OhlcBar(openUsd = o, highUsd = h, lowUsd = l, closeUsd = c, timestampMs = tsMs))
+          }
+        }
+      }.sortedBy { it.timestampMs }
+    }.getOrElse { emptyList() }
+
+    fun parseCoinGeckoOhlcBars(body: String): List<OhlcBar> = runCatching {
+      val arr = JSONArray(body)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val bar = arr.optJSONArray(i) ?: continue
+          val tsMs = bar.optLong(0, 0L)
+          val o = bar.optDouble(1, Double.NaN)
+          val h = bar.optDouble(2, Double.NaN)
+          val l = bar.optDouble(3, Double.NaN)
+          val c = bar.optDouble(4, Double.NaN)
+          if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && tsMs > 0L) {
+            add(OhlcBar(openUsd = o, highUsd = h, lowUsd = l, closeUsd = c, timestampMs = tsMs))
+          }
+        }
+      }.sortedBy { it.timestampMs }
     }.getOrElse { emptyList() }
   }
 

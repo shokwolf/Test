@@ -227,8 +227,9 @@
           <div class="tv-widget-box ltr">
             <div id="tv_chart_container" class="tv-chart-mount"></div>
             <div id="tvOfflineOverlay" class="tv-offline-overlay hidden">
-              <strong class="accent-highlight">شارت TradingView غير متاح بدون إنترنت</strong>
-              <span>تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.</span>
+              <strong id="tvOverlayTitle" class="accent-highlight">شارت TradingView غير متاح بدون إنترنت</strong>
+              <span id="tvOverlayDesc">تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.</span>
+              <button type="button" id="tvRetryBtn" class="btn-accent-outline hidden">إعادة تحميل الشارت ↻</button>
             </div>
           </div>
           <div id="ohlcSourceNote" class="tiny-muted"></div>
@@ -560,7 +561,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="https://s3.tradingview.com/tv.js" async></script>
+  <script id="tradingviewTvScript" src="https://s3.tradingview.com/tv.js" async></script>
   <script src="./app.js"></script>
 </body>
 </html>

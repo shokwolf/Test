@@ -706,19 +706,29 @@ html, body {
   width: 100%;
   height: 100%;
 }
+.tv-chart-mount > div,
+.tv-chart-mount iframe,
+.tv-fullscreen-chart > div,
+.tv-fullscreen-chart iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  display: block;
+}
 .tv-offline-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(5, 14, 30, 0.9);
+  background: rgba(5, 14, 30, 0.92);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   padding: 20px;
-  gap: 8px;
+  gap: 10px;
   font-size: 13px;
   color: var(--text-muted);
+  z-index: 5;
 }
 
 /* Fullscreen TradingView Overlay */
@@ -740,10 +750,12 @@ html, body {
 }
 .tv-fullscreen-chart {
   flex: 1;
-  min-height: 0;
+  min-height: 280px;
+  position: relative;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--border);
+  background: var(--bg);
 }
 
 /* Ingot Card */
@@ -854,6 +866,7 @@ html, body {
 /* Inputs & Selects */
 .full-select {
   width: 100%;
+  min-width: 0;
   min-height: 48px;
   padding: 0 12px;
   border-radius: 11px;
@@ -861,12 +874,12 @@ html, body {
   border: 1px solid var(--border);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 .fx-source-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 .input-group {
@@ -1001,7 +1014,7 @@ html, body {
 }
 .making-row {
   display: grid;
-  grid-template-columns: 0.9fr 1.35fr;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
   gap: 8px;
 }
 .spread-box {
@@ -1039,7 +1052,7 @@ html, body {
 }
 .spread-input-layout.amount-mode {
   display: grid;
-  grid-template-columns: 0.9fr 1.35fr;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
   gap: 8px;
 }
 .stages-grid {
@@ -1390,11 +1403,12 @@ html, body {
 /* 5-Grade Inline Pills */
 .grade-pills-row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 .grade-pill-btn {
   min-height: 48px;
+  min-width: 0;
   padding: 4px 2px;
   border-radius: 11px;
   border: 1px solid var(--border);
@@ -1433,12 +1447,33 @@ html, body {
 }
 .unit-eq-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 @media (max-width: 480px) {
   .unit-eq-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tv-widget-box {
+    height: 340px;
+  }
+}
+@media (max-width: 400px) {
+  .making-row,
+  .spread-input-layout.amount-mode {
+    grid-template-columns: 1fr;
+  }
+  .grade-pills-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  input,
+  select {
+    font-size: 16px;
+  }
+  .unit-select {
+    font-size: 14px;
   }
 }
 .unit-eq-tile {
@@ -1450,8 +1485,10 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
 }
 .unit-eq-tile.current {
   border-color: var(--accent);
   background: var(--accent-tint);
 }
+

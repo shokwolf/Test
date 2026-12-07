@@ -37,14 +37,14 @@
   };
 
   const TIMEFRAMES = {
-    M1: { label: "1د", tvInterval: "1", binance: "1m", cgDays: "1", title: "دقيقة واحدة (1m)" },
-    M5: { label: "5د", tvInterval: "5", binance: "5m", cgDays: "1", title: "5 دقائق (5m)" },
-    M15: { label: "15د", tvInterval: "15", binance: "15m", cgDays: "1", title: "15 دقيقة (15m)" },
-    H1: { label: "1س", tvInterval: "60", binance: "1h", cgDays: "7", title: "ساعة واحدة (1h)" },
-    H4: { label: "4س", tvInterval: "240", binance: "4h", cgDays: "14", title: "4 ساعات (4h)" },
-    D1: { label: "يومي", tvInterval: "D", binance: "1d", cgDays: "30", title: "يومي (1D)" },
-    W1: { label: "أسبوعي", tvInterval: "W", binance: "1w", cgDays: "90", title: "أسبوعي (1W)" },
-    MO1: { label: "شهري", tvInterval: "M", binance: "1M", cgDays: "180", title: "شهري (1M)" }
+    M1: { label: "1د", tvInterval: "1", binance: "1m", cbGranularity: 60, cbGroup: 1, cgDays: "1", title: "دقيقة واحدة (1m)" },
+    M5: { label: "5د", tvInterval: "5", binance: "5m", cbGranularity: 300, cbGroup: 1, cgDays: "1", title: "5 دقائق (5m)" },
+    M15: { label: "15د", tvInterval: "15", binance: "15m", cbGranularity: 900, cbGroup: 1, cgDays: "1", title: "15 دقيقة (15m)" },
+    H1: { label: "1س", tvInterval: "60", binance: "1h", cbGranularity: 3600, cbGroup: 1, cgDays: "7", title: "ساعة واحدة (1h)" },
+    H4: { label: "4س", tvInterval: "240", binance: "4h", cbGranularity: 3600, cbGroup: 4, cgDays: "14", title: "4 ساعات (4h)" },
+    D1: { label: "يومي", tvInterval: "D", binance: "1d", cbGranularity: 86400, cbGroup: 1, cgDays: "30", title: "يومي (1D)" },
+    W1: { label: "أسبوعي", tvInterval: "W", binance: "1w", cbGranularity: 86400, cbGroup: 7, cgDays: "90", title: "أسبوعي (1W)" },
+    MO1: { label: "شهري", tvInterval: "M", binance: "1M", cbGranularity: 86400, cbGroup: 30, cgDays: "180", title: "شهري (1M)" }
   };
 
   const METALS = {
@@ -178,11 +178,19 @@
   let lastGoldPrice = null;
   let lastSilverPrice = null;
   let lastFxFetchMs = 0;
+  let lastBboFetchMs = 0;
+  let lastOhlcFetchMs = 0;
+  let consecutiveQuoteFailures = 0;
   let lastTvKey = "";
   let lastFullscreenTvKey = "";
+  let tvRetryCount = 0;
+  let tvScriptFailed = false;
+  let tvErrorMsg = "";
   let pollTimer = null;
   let toastTimer = null;
   let tvWaitTimer = null;
+  const sourceCooldownUntil = Object.create(null);
+  const ohlcCache = Object.create(null);
 
   // --- Utilities ---
   function normalizeDigits(str) {
@@ -417,87 +425,191 @@
     } catch (_) {}
   }
 
-  // --- Fast Parallel Fetching ---
-  async function fetchJsonTimeout(url, timeoutMs = 2400) {
+  // --- Fast Parallel Fetching (CORS-Safe + Cooldown-Guarded) ---
+  function isSourceCoolingDown(key, nowMs = Date.now()) {
+    return (sourceCooldownUntil[key] || 0) > nowMs;
+  }
+
+  function markSourceFailed(key, cooldownMs = 30000) {
+    sourceCooldownUntil[key] = Date.now() + cooldownMs;
+  }
+
+  function clearSourceFailed(key) {
+    delete sourceCooldownUntil[key];
+  }
+
+  function isPriceSane(ms, price) {
+    if (!Number.isFinite(price) || price <= 0) return false;
+    const last = ms?.lastSeenOz;
+    if (!Number.isFinite(last) || last <= 0) return true;
+    return Math.abs(price / last - 1) < 0.20;
+  }
+
+  async function fetchJsonWithStatus(url, timeoutMs = 2600) {
     const ctrl = new AbortController();
     const id = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
-      if (!res.ok) return null;
-      return await res.json();
+      if (!res.ok) return { ok: false, status: res.status, data: null };
+      const data = await res.json();
+      return { ok: true, status: res.status, data };
     } catch (_) {
-      return null;
+      return { ok: false, status: 0, data: null };
     } finally {
       clearTimeout(id);
     }
   }
 
-  async function fetchMetalQuote(symbol) {
+  async function fetchMetalQuote(symbol, includeBbo = false) {
     const [minP, maxP] = symbol === "XAU" ? [300, 30000] : [3, 1500];
     const ok = (p) => Number.isFinite(p) && p >= minP && p <= maxP;
+    const now = Date.now();
 
-    const pGoldApi = fetchJsonTimeout(`https://api.gold-api.com/price/${symbol}`, 2200).then((j) => {
-      if (j && ok(Number(j.price))) {
-        return { priceUsd: Number(j.price), bidUsd: null, askUsd: null, source: "gold-api" };
-      }
-      return null;
-    });
-
-    const pSwissquote = fetchJsonTimeout(`https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/${symbol}/USD`, 2400).then((j) => {
-      if (Array.isArray(j) && j[0]?.spreadProfilePrices?.[0]) {
-        const sp = j[0].spreadProfilePrices[0];
-        const b = Number(sp.bid);
-        const a = Number(sp.ask);
-        const mid = (b + a) / 2;
-        if (ok(mid)) return { priceUsd: mid, bidUsd: b, askUsd: a, source: "swissquote" };
-      }
-      return null;
-    });
-
-    const pTertiary = symbol === "XAU"
-      ? fetchJsonTimeout("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", 2400).then((j) => {
-          if (j && ok(Number(j.price))) return { priceUsd: Number(j.price), bidUsd: null, askUsd: null, source: "binance:PAXG" };
+    const goldApiKey = `gold-api:${symbol}`;
+    const pGoldApi = !isSourceCoolingDown(goldApiKey, now)
+      ? fetchJsonWithStatus(`https://api.gold-api.com/price/${symbol}`, 2200).then((r) => {
+          const p = Number(r.data?.price);
+          if (r.ok && ok(p)) {
+            clearSourceFailed(goldApiKey);
+            return { priceUsd: p, bidUsd: null, askUsd: null, source: "gold-api" };
+          }
+          markSourceFailed(goldApiKey, r.status === 429 ? 45000 : 18000);
           return null;
         })
-      : fetchJsonTimeout("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 2800).then((j) => {
-          const p3 = Number(j?.["kinesis-silver"]?.usd);
-          if (ok(p3)) return { priceUsd: p3, bidUsd: null, askUsd: null, source: "coingecko:KAG" };
-          return null;
-        });
+      : Promise.resolve(null);
 
-    const [r1, r2, r3] = await Promise.all([pGoldApi, pSwissquote, pTertiary]);
-    if (r1) {
+    const binanceBboKey = "binance:PAXGUSDT";
+    const pBinanceBbo = symbol === "XAU" && !isSourceCoolingDown(binanceBboKey, now) && (includeBbo || isSourceCoolingDown(goldApiKey, now))
+      ? fetchJsonWithStatus("https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT", 2200).then((r) => {
+          if (r.ok && r.data) {
+            const b = Number(r.data.bidPrice);
+            const a = Number(r.data.askPrice);
+            const mid = Number.isFinite(b) && Number.isFinite(a) && b > 0 && a > 0 ? (b + a) / 2 : NaN;
+            if (ok(mid)) {
+              clearSourceFailed(binanceBboKey);
+              return { priceUsd: mid, bidUsd: b, askUsd: a, source: "binance:PAXG" };
+            }
+          }
+          markSourceFailed(binanceBboKey, r.status === 451 ? 300000 : 45000);
+          return null;
+        })
+      : Promise.resolve(null);
+
+    const [rPrimary, rBinance] = await Promise.all([pGoldApi, pBinanceBbo]);
+    if (rPrimary) {
       return {
-        ...r1,
-        bidUsd: r2?.bidUsd ?? null,
-        askUsd: r2?.askUsd ?? null
+        ...rPrimary,
+        bidUsd: rBinance?.bidUsd ?? null,
+        askUsd: rBinance?.askUsd ?? null
       };
     }
-    return r2 || r3 || null;
+    if (rBinance) return rBinance;
+
+    // CORS-safe fallbacks if primary & Binance BBO are unavailable
+    if (symbol === "XAU") {
+      const cbKey = "coinbase:PAXG";
+      if (!isSourceCoolingDown(cbKey, now)) {
+        const rCb = await fetchJsonWithStatus("https://api.coinbase.com/v2/prices/PAXG-USD/spot", 2500);
+        const pCb = Number(rCb.data?.data?.amount);
+        if (rCb.ok && ok(pCb)) {
+          clearSourceFailed(cbKey);
+          return { priceUsd: pCb, bidUsd: null, askUsd: null, source: "coinbase:PAXG" };
+        }
+        markSourceFailed(cbKey, 30000);
+      }
+      const jsdKey = "jsdelivr:xau";
+      if (!isSourceCoolingDown(jsdKey, now)) {
+        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json", 2800);
+        const usdPerXau = Number(rJ.data?.xau?.usd);
+        if (rJ.ok && ok(usdPerXau)) {
+          clearSourceFailed(jsdKey);
+          return { priceUsd: usdPerXau, bidUsd: null, askUsd: null, source: "fx-cdn:XAU" };
+        }
+        markSourceFailed(jsdKey, 60000);
+      }
+    } else {
+      const cgKey = "coingecko:KAG";
+      if (!isSourceCoolingDown(cgKey, now)) {
+        const rCg = await fetchJsonWithStatus("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 2800);
+        const pCg = Number(rCg.data?.["kinesis-silver"]?.usd);
+        if (rCg.ok && ok(pCg)) {
+          clearSourceFailed(cgKey);
+          return { priceUsd: pCg, bidUsd: null, askUsd: null, source: "coingecko:KAG" };
+        }
+        markSourceFailed(cgKey, rCg.status === 429 ? 60000 : 35000);
+      }
+      const jsdKey = "jsdelivr:xag";
+      if (!isSourceCoolingDown(jsdKey, now)) {
+        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json", 2800);
+        const usdPerXag = Number(rJ.data?.xag?.usd);
+        if (rJ.ok && ok(usdPerXag)) {
+          clearSourceFailed(jsdKey);
+          return { priceUsd: usdPerXag, bidUsd: null, askUsd: null, source: "fx-cdn:XAG" };
+        }
+        markSourceFailed(jsdKey, 60000);
+      }
+    }
+
+    return null;
   }
 
   async function fetchUsdToIqdRate() {
-    const [j1, j2] = await Promise.all([
-      fetchJsonTimeout("https://open.er-api.com/v6/latest/USD", 3200),
-      fetchJsonTimeout("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", 3200)
+    const [r1, r2] = await Promise.all([
+      fetchJsonWithStatus("https://open.er-api.com/v6/latest/USD", 3200),
+      fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json", 3200)
     ]);
-    const r1 = Number(j1?.rates?.IQD);
-    if (Number.isFinite(r1) && r1 > 100) return r1;
-    const r2 = Number(j2?.usd?.iqd);
-    if (Number.isFinite(r2) && r2 > 100) return r2;
+    const v1 = Number(r1.data?.rates?.IQD);
+    if (r1.ok && Number.isFinite(v1) && v1 > 100) return v1;
+    const v2 = Number(r2.data?.usd?.iqd);
+    if (r2.ok && Number.isFinite(v2) && v2 > 100) return v2;
     return null;
+  }
+
+  function aggregateBars(bars, minP, maxP, groupSize = 1) {
+    const valid = (bars || []).filter((b) =>
+      Number.isFinite(b.openUsd) && b.openUsd >= minP && b.openUsd <= maxP &&
+      Number.isFinite(b.highUsd) && b.highUsd >= minP && b.highUsd <= maxP &&
+      Number.isFinite(b.lowUsd) && b.lowUsd >= minP && b.lowUsd <= maxP &&
+      Number.isFinite(b.closeUsd) && b.closeUsd >= minP && b.closeUsd <= maxP &&
+      b.highUsd >= b.lowUsd
+    );
+    if (!valid.length) return null;
+    const take = Math.max(1, groupSize);
+    const slice = valid.slice(-take);
+    const openUsd = slice[0].openUsd;
+    const closeUsd = slice[slice.length - 1].closeUsd;
+    const highUsd = slice.reduce((acc, item) => Math.max(acc, item.highUsd), Math.max(openUsd, closeUsd));
+    const lowUsd = slice.reduce((acc, item) => Math.min(acc, item.lowUsd), Math.min(openUsd, closeUsd));
+    return {
+      openUsd,
+      highUsd,
+      lowUsd,
+      closeUsd,
+      timestampMs: slice[slice.length - 1].timestampMs
+    };
   }
 
   async function fetchOhlcForActive(force = false) {
     if (!navigator.onLine) return;
-    if (isFetchingOhlc && !force) return;
 
     const metalKey = appState.activeMetal;
-    const tfKey = appState.chartTimeframe;
+    const tfKey = migrateTimeframe(appState.chartTimeframe);
     const tf = TIMEFRAMES[tfKey] || TIMEFRAMES.M15;
-    const [minP, maxP] = metalKey === "GOLD" ? [300, 30000] : [3, 1500];
+    const cacheKey = `${metalKey}|${tfKey}`;
+    const now = Date.now();
+    const minCacheMs = ["M1", "M5", "M15"].includes(tfKey) ? 18000 : 45000;
+    const cachedOhlc = ohlcCache[cacheKey];
 
+    if (!force && cachedOhlc && (now - cachedOhlc.fetchedAtMs) < minCacheMs) {
+      ohlcState[metalKey] = { bar: cachedOhlc.bar, source: cachedOhlc.source, tfKey };
+      renderTradingViewAndOhlc();
+      return;
+    }
+    if (isFetchingOhlc && !force) return;
+
+    const [minP, maxP] = metalKey === "GOLD" ? [300, 30000] : [3, 1500];
     isFetchingOhlc = true;
+    lastOhlcFetchMs = now;
     renderTradingViewAndOhlc();
 
     try {
@@ -505,62 +617,103 @@
       let source = "";
 
       if (metalKey === "GOLD") {
-        const klines = await fetchJsonTimeout(
-          `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf.binance}&limit=4`,
-          3500
-        );
-        if (Array.isArray(klines) && klines.length > 0) {
-          const valid = klines
-            .map((k) => ({
+        const binKey = "binance:klines";
+        if (!isSourceCoolingDown(binKey, now)) {
+          const rBin = await fetchJsonWithStatus(
+            `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf.binance}&limit=6`,
+            3200
+          );
+          if (rBin.ok && Array.isArray(rBin.data)) {
+            const parsed = rBin.data.map((k) => ({
               timestampMs: Number(k[0]),
               openUsd: Number(k[1]),
               highUsd: Number(k[2]),
               lowUsd: Number(k[3]),
               closeUsd: Number(k[4])
-            }))
-            .filter((b) =>
-              Number.isFinite(b.openUsd) && b.openUsd >= minP && b.openUsd <= maxP &&
-              Number.isFinite(b.highUsd) && b.highUsd >= b.lowUsd &&
-              Number.isFinite(b.closeUsd) && b.closeUsd >= minP && b.closeUsd <= maxP
+            }));
+            bar = aggregateBars(parsed, minP, maxP, 1);
+            if (bar) {
+              clearSourceFailed(binKey);
+              source = "PAXG / XAUUSD";
+            }
+          } else if (rBin.status === 451 || rBin.status === 429) {
+            markSourceFailed(binKey, rBin.status === 451 ? 300000 : 60000);
+          }
+        }
+
+        if (!bar) {
+          const cbCandlesKey = "coinbase:candles";
+          if (!isSourceCoolingDown(cbCandlesKey, now)) {
+            const rCb = await fetchJsonWithStatus(
+              `https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=${tf.cbGranularity}`,
+              3500
             );
-          if (valid.length > 0) {
-            bar = valid[valid.length - 1];
-            source = "PAXG / XAUUSD";
+            if (rCb.ok && Array.isArray(rCb.data)) {
+              const parsed = rCb.data
+                .map((c) => ({
+                  timestampMs: Number(c[0]) * 1000,
+                  lowUsd: Number(c[1]),
+                  highUsd: Number(c[2]),
+                  openUsd: Number(c[3]),
+                  closeUsd: Number(c[4])
+                }))
+                .sort((a, b) => a.timestampMs - b.timestampMs);
+              bar = aggregateBars(parsed, minP, maxP, tf.cbGroup || 1);
+              if (bar) {
+                clearSourceFailed(cbCandlesKey);
+                source = "Coinbase PAXG / XAUUSD";
+              }
+            } else {
+              markSourceFailed(cbCandlesKey, 45000);
+            }
           }
         }
       } else {
-        const ohlc = await fetchJsonTimeout(
-          `https://api.coingecko.com/api/v3/coins/kinesis-silver/ohlc?vs_currency=usd&days=${tf.cgDays}`,
-          3800
-        );
-        if (Array.isArray(ohlc) && ohlc.length > 0) {
-          const last = ohlc[ohlc.length - 1];
-          const cand = {
-            timestampMs: Number(last[0]),
-            openUsd: Number(last[1]),
-            highUsd: Number(last[2]),
-            lowUsd: Number(last[3]),
-            closeUsd: Number(last[4])
-          };
-          if (Number.isFinite(cand.openUsd) && cand.openUsd >= minP && cand.openUsd <= maxP && cand.highUsd >= cand.lowUsd) {
-            bar = cand;
-            source = "KAG / XAGUSD";
+        const cgOhlcKey = "coingecko:kag-ohlc";
+        if (!isSourceCoolingDown(cgOhlcKey, now)) {
+          const rCg = await fetchJsonWithStatus(
+            `https://api.coingecko.com/api/v3/coins/kinesis-silver/ohlc?vs_currency=usd&days=${tf.cgDays}`,
+            3800
+          );
+          if (rCg.ok && Array.isArray(rCg.data)) {
+            const parsed = rCg.data.map((row) => ({
+              timestampMs: Number(row[0]),
+              openUsd: Number(row[1]),
+              highUsd: Number(row[2]),
+              lowUsd: Number(row[3]),
+              closeUsd: Number(row[4])
+            }));
+            bar = aggregateBars(parsed, minP, maxP, 1);
+            if (bar) {
+              clearSourceFailed(cgOhlcKey);
+              source = "KAG / XAGUSD";
+            }
+          } else {
+            markSourceFailed(cgOhlcKey, rCg.status === 429 ? 60000 : 35000);
           }
         }
       }
 
       if (bar) {
+        ohlcCache[cacheKey] = { bar, source, fetchedAtMs: Date.now() };
         ohlcState[metalKey] = { bar, source, tfKey };
+      } else if (cachedOhlc) {
+        ohlcState[metalKey] = { bar: cachedOhlc.bar, source: cachedOhlc.source, tfKey };
       } else {
-        const spot = parsePositive(appState[metalKey].ozInput);
-        if (spot) {
-          ohlcState[metalKey] = {
-            bar: { openUsd: spot, highUsd: spot, lowUsd: spot, closeUsd: spot, timestampMs: Date.now() },
-            source: "مباشر",
-            tfKey
-          };
+        const existingSameTf = ohlcState[metalKey]?.tfKey === tfKey && ohlcState[metalKey]?.bar;
+        if (!existingSameTf) {
+          const spot = parsePositive(appState[metalKey].ozInput);
+          if (spot) {
+            ohlcState[metalKey] = {
+              bar: { openUsd: spot, highUsd: spot, lowUsd: spot, closeUsd: spot, timestampMs: Date.now() },
+              source: "تتبع الجلسة المباشر",
+              tfKey
+            };
+          }
         }
       }
+    } catch (_) {
+      // Keep any previously loaded bar safely intact
     } finally {
       isFetchingOhlc = false;
       renderTradingViewAndOhlc();
@@ -606,17 +759,20 @@
 
     try {
       const now = Date.now();
-      const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 20_000);
+      const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 25000);
+      const includeBbo = force || !appState.GOLD.marketBidUsd || (now - lastBboFetchMs >= 10000);
+      if (includeBbo) lastBboFetchMs = now;
+
       const [qGold, qSilver, fxVal] = await Promise.all([
-        fetchMetalQuote("XAU"),
-        fetchMetalQuote("XAG"),
+        fetchMetalQuote("XAU", includeBbo),
+        fetchMetalQuote("XAG", false),
         shouldFx ? fetchUsdToIqdRate() : Promise.resolve(null)
       ]);
 
       let anyUpdated = false;
       const syncFmt = formatBaghdadTimestamp(now);
 
-      if (qGold) {
+      if (qGold && isPriceSane(appState.GOLD, qGold.priceUsd)) {
         anyUpdated = true;
         appState.GOLD = recordLiveQuote(appState.GOLD, qGold.priceUsd, qGold.bidUsd ?? null, qGold.askUsd ?? null);
         updateOhlcSessionExtremes("GOLD", qGold.priceUsd);
@@ -629,7 +785,7 @@
         cachedSnapshot.goldSource = qGold.source;
       }
 
-      if (qSilver) {
+      if (qSilver && isPriceSane(appState.SILVER, qSilver.priceUsd)) {
         anyUpdated = true;
         appState.SILVER = recordLiveQuote(appState.SILVER, qSilver.priceUsd, qSilver.bidUsd ?? null, qSilver.askUsd ?? null);
         updateOhlcSessionExtremes("SILVER", qSilver.priceUsd);
@@ -654,12 +810,17 @@
       }
 
       if (anyUpdated) {
+        consecutiveQuoteFailures = 0;
         cachedSnapshot.fetchedAtMillis = now;
         cachedSnapshot.fetchedAtFormatted = syncFmt;
         appState.lastSyncTime = syncFmt;
         saveCacheStorage();
         saveToStorage();
+      } else {
+        consecutiveQuoteFailures++;
       }
+    } catch (_) {
+      consecutiveQuoteFailures++;
     } finally {
       isFetchingNow = false;
       renderAll();
@@ -674,19 +835,63 @@
     setTimeout(() => el.classList.remove("up", "down"), 600);
   }
 
-  // --- TradingView Widget Lifecycle ---
+  // --- TradingView Widget Lifecycle + Fallback ---
+  function mountTradingViewIframeFallback(containerId, tvSymbol, tvInterval, bgHex, surfaceHex) {
+    const el = document.getElementById(containerId);
+    if (!el) return false;
+    el.replaceChildren();
+    const params = new URLSearchParams({
+      frameElementId: `${containerId}_tv_frame`,
+      symbol: tvSymbol,
+      interval: tvInterval,
+      hidesidetoolbar: containerId === "tv_chart_container" ? "1" : "0",
+      hidetoptoolbar: "0",
+      symboledit: "1",
+      saveimage: "0",
+      toolbarbg: surfaceHex.replace("#", ""),
+      theme: "dark",
+      style: "1",
+      timezone: "Asia/Baghdad",
+      locale: "ar_AE",
+      withdateranges: "0"
+    });
+    const iframe = document.createElement("iframe");
+    iframe.id = `${containerId}_tv_frame`;
+    iframe.title = `TradingView ${tvSymbol}`;
+    iframe.src = `https://s3.tradingview.com/widgetembed/?${params.toString()}`;
+    iframe.setAttribute("allowtransparency", "true");
+    iframe.setAttribute("allowfullscreen", "true");
+    iframe.style.width = "100%";
+    iframe.style.height = "100%";
+    iframe.style.border = "0";
+    iframe.style.background = bgHex;
+    iframe.onerror = () => {
+      tvErrorMsg = "تعذر تحميل شارت TradingView من المزوّد الخارجي.";
+      renderTradingViewAndOhlc();
+    };
+    el.appendChild(iframe);
+    tvErrorMsg = "";
+    return true;
+  }
+
   function mountTradingView(containerId, tvSymbol, tvInterval, bgHex, surfaceHex) {
     const el = document.getElementById(containerId);
     if (!el) return false;
+
     if (typeof window.TradingView === "undefined" || typeof window.TradingView.widget !== "function") {
+      if (tvScriptFailed || tvRetryCount >= 12) {
+        return mountTradingViewIframeFallback(containerId, tvSymbol, tvInterval, bgHex, surfaceHex);
+      }
       clearTimeout(tvWaitTimer);
       tvWaitTimer = setTimeout(() => {
-        if (typeof window.TradingView !== "undefined") renderTradingViewAndOhlc();
-      }, 700);
+        tvRetryCount++;
+        renderTradingViewAndOhlc();
+      }, 350);
       return false;
     }
 
     el.replaceChildren();
+    tvErrorMsg = "";
     try {
       new window.TradingView.widget({
         autosize: true,
@@ -711,7 +916,7 @@
       });
       return true;
     } catch (_) {
-      return false;
+      return mountTradingViewIframeFallback(containerId, tvSymbol, tvInterval, bgHex, surfaceHex);
     }
   }
 
@@ -785,7 +990,21 @@
 
     // TradingView Widget Mounting (guarded so live ticks never reload iframe)
     const offlineOverlay = document.getElementById("tvOfflineOverlay");
-    offlineOverlay.classList.toggle("hidden", isOnline);
+    const overlayTitle = document.getElementById("tvOverlayTitle");
+    const overlayDesc = document.getElementById("tvOverlayDesc");
+    const retryBtn = document.getElementById("tvRetryBtn");
+    const showOverlay = !isOnline || Boolean(tvErrorMsg);
+    offlineOverlay.classList.toggle("hidden", !showOverlay);
+    if (!isOnline) {
+      overlayTitle.textContent = "شارت TradingView غير متاح بدون إنترنت";
+      overlayDesc.textContent = "تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.";
+      retryBtn.classList.add("hidden");
+    } else if (tvErrorMsg) {
+      overlayTitle.textContent = tvErrorMsg;
+      overlayDesc.textContent = "يمكنك إعادة المحاولة أو الاعتماد على قراءة OHLC المباشرة أعلاه.";
+      retryBtn.classList.remove("hidden");
+    }
+
     if (isOnline) {
       const key = `${cfg.tvSymbol}|${tf.tvInterval}|${cfg.bgHex}`;
       if (key !== lastTvKey) {
@@ -951,9 +1170,10 @@
     const spin = document.getElementById("refreshIcon");
     const autoBtn = document.getElementById("toggleAutoSyncBtn");
 
-    dot.className = "status-dot " + (!isOnline ? "offline" : appState.autoSync ? (appState.lastSyncTime ? "online" : "loading") : "offline");
-    badge.textContent = isOnline ? "متصل" : "غير متصل";
-    badge.classList.toggle("offline", !isOnline);
+    const isUnreachable = !isOnline || (consecutiveQuoteFailures >= 3 && !isFetchingNow);
+    dot.className = "status-dot " + (isUnreachable ? "offline" : appState.autoSync ? (appState.lastSyncTime ? "online" : "loading") : "offline");
+    badge.textContent = isOnline ? (consecutiveQuoteFailures >= 3 ? "تعذر الوصول" : "متصل") : "غير متصل";
+    badge.classList.toggle("offline", isUnreachable);
     spin.classList.toggle("spinning", isFetchingNow);
 
     autoBtn.textContent = appState.autoSync ? "تلقائي: مفعّل" : "تلقائي: متوقف";
@@ -970,6 +1190,10 @@
         : "وضع بدون إنترنت — أدخل السعر يدوياً أو اتصل بالشبكة";
     } else if (!appState.autoSync) {
       msg.textContent = "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)";
+    } else if (consecutiveQuoteFailures >= 3) {
+      msg.textContent = cachedSnapshot.fetchedAtFormatted
+        ? `تعذر الوصول للبورصة — عرض آخر أسعار مخزّنة (${cachedSnapshot.fetchedAtFormatted})`
+        : "تعذر الاتصال بالبورصة — يرجى المحاولة أو الإدخال يدوياً";
     } else if (!appState.lastSyncTime) {
       msg.textContent = "جارٍ جلب أسعار البورصة...";
     } else if (sess.isOpen) {
@@ -1626,8 +1850,13 @@
     clearInterval(pollTimer);
     const delayMs = appState.pollSec === 1 ? 1000 : (appState.pollSec === 5 ? 5000 : 2000);
     pollTimer = setInterval(() => {
-      if ((appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) && navigator.onLine) {
+      if (document.visibilityState === "hidden") return;
+      if (!navigator.onLine) return;
+      if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
         fetchLivePrices(false);
+        if (Date.now() - lastOhlcFetchMs >= 30000) {
+          fetchOhlcForActive(false);
+        }
       }
     }, delayMs);
   }
@@ -1707,14 +1936,40 @@
 
     document.getElementById("ozInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState.autoSync = false;
       appState[appState.activeMetal].ozInput = clean;
       saveToStorage();
       renderAll();
     });
 
-    // TradingView Timeframe & OHLC controls
+    // TradingView Timeframe, Retry & Fullscreen controls
+    const tvScriptEl = document.getElementById("tradingviewTvScript");
+    if (tvScriptEl) {
+      tvScriptEl.addEventListener("load", () => {
+        tvScriptFailed = false;
+        tvRetryCount = 0;
+        lastTvKey = "";
+        lastFullscreenTvKey = "";
+        renderTradingViewAndOhlc();
+      });
+      tvScriptEl.addEventListener("error", () => {
+        tvScriptFailed = true;
+        lastTvKey = "";
+        lastFullscreenTvKey = "";
+        renderTradingViewAndOhlc();
+      });
+    }
+
+    document.getElementById("tvRetryBtn").addEventListener("click", () => {
+      tvErrorMsg = "";
+      tvScriptFailed = false;
+      tvRetryCount = 0;
+      lastTvKey = "";
+      lastFullscreenTvKey = "";
+      renderTradingViewAndOhlc();
+    });
+
     document.querySelectorAll(".tv-tf-btn").forEach((b) => {
       b.addEventListener("click", () => {
         appState.chartTimeframe = migrateTimeframe(b.dataset.tf);
@@ -1728,18 +1983,27 @@
       fetchOhlcForActive(true);
     });
 
+    function closeFullscreenChart() {
+      if (!isFullscreenChart) return;
+      isFullscreenChart = false;
+      lastFullscreenTvKey = "";
+      document.body.style.overflow = "";
+      document.getElementById("tvFullscreenOverlay").classList.add("hidden");
+      document.getElementById("tv_fullscreen_container").replaceChildren();
+    }
+
     document.getElementById("tvFullscreenBtn").addEventListener("click", () => {
       isFullscreenChart = true;
       lastFullscreenTvKey = "";
+      document.body.style.overflow = "hidden";
       document.getElementById("tvFullscreenOverlay").classList.remove("hidden");
       renderTradingViewAndOhlc();
     });
 
-    document.getElementById("tvCloseFullscreenBtn").addEventListener("click", () => {
-      isFullscreenChart = false;
-      lastFullscreenTvKey = "";
-      document.getElementById("tvFullscreenOverlay").classList.add("hidden");
-      document.getElementById("tv_fullscreen_container").replaceChildren();
+    document.getElementById("tvCloseFullscreenBtn").addEventListener("click", closeFullscreenChart);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isFullscreenChart) closeFullscreenChart();
     });
 
     // FX controls
@@ -1773,7 +2037,7 @@
 
     document.getElementById("fxInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState.fxInput = clean;
       appState.fxSource = "MANUAL";
       appState.fxAuto = false;
@@ -1859,7 +2123,7 @@
     });
     document.getElementById("weightInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState[appState.activeMetal].wtInput = clean;
       saveToStorage();
       renderGramTableAndPiece();
@@ -1876,7 +2140,7 @@
     });
     document.getElementById("makingFeeInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState[appState.activeMetal].makingFeeInput = clean;
       saveToStorage();
       renderGramTableAndPiece();
@@ -1903,7 +2167,7 @@
     });
     document.getElementById("spreadInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState[appState.activeMetal].spreadInput = clean;
       saveToStorage();
       renderInputsAndFx();
@@ -1916,7 +2180,7 @@
     });
     document.getElementById("budgetInput").addEventListener("input", (e) => {
       const clean = sanitizeDecimalInput(e.target.value);
-      e.target.value = clean;
+      if (e.target.value !== clean) e.target.value = clean;
       appState[appState.activeMetal].budgetInput = clean;
       saveToStorage();
       renderGramTableAndPiece();
@@ -1972,7 +2236,9 @@
 
     window.addEventListener("online", () => {
       isOnline = true;
+      consecutiveQuoteFailures = 0;
       lastTvKey = "";
+      lastFullscreenTvKey = "";
       fetchLivePrices(true);
       fetchOhlcForActive(true);
       renderSyncBanner();
@@ -1982,6 +2248,16 @@
       isOnline = false;
       renderSyncBanner();
       renderTradingViewAndOhlc();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
+          fetchLivePrices(true);
+        }
+        if (Date.now() - lastOhlcFetchMs >= 20000) {
+          fetchOhlcForActive(false);
+        }
+      }
     });
 
     // iOS Add-to-Home-Screen prompt

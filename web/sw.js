@@ -1,18 +1,24 @@
-const CACHE_NAME = "gold-silver-pwa-v5";
+const CACHE_NAME = "gold-silver-pwa-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-512.png"
 ];
+
+const IMMUTABLE_ASSETS = new Set(["/icon.svg", "/icon-512.png"]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(APP_SHELL);
-      await cache.add("./icon-512.png").catch(() => {});
+      await Promise.all(
+        APP_SHELL.map((asset) =>
+          cache.add(new Request(asset, { cache: "reload" })).catch(() => {})
+        )
+      );
     }).then(() => self.skipWaiting())
   );
 });
@@ -32,16 +38,42 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     return;
   }
+
+  const isStaticIcon = Array.from(IMMUTABLE_ASSETS).some((suffix) => url.pathname.endsWith(suffix));
+
+  if (isStaticIcon) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first for HTML/JS/CSS/manifest so deployed fixes apply immediately, falling back to cache offline.
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req).then((res) => {
-        if (res && res.status === 200) {
+    fetch(req, { cache: "no-cache" })
+      .then((res) => {
+        if (res && res.ok) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }
         return res;
-      }).catch(() => cached);
-      return cached || networkFetch;
-    })
+      })
+      .catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        if (req.mode === "navigate") {
+          return caches.match("./index.html");
+        }
+        return new Response("", { status: 504, statusText: "Offline" });
+      })
   );
 });
