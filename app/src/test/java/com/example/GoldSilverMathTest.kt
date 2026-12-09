@@ -117,6 +117,36 @@ class GoldSilverMathTest {
   }
 
   @Test
+  fun extractOhlcSeriesFromBars_and_updateOhlcSeriesWithLivePrice_maintainGroupedCandlesAndLiveLastCandle() {
+    val bars = listOf(
+      OhlcBar(openUsd = 2640.0, highUsd = 2644.0, lowUsd = 2638.0, closeUsd = 2642.0, timestampMs = 1_000L),
+      OhlcBar(openUsd = 2642.0, highUsd = 2650.0, lowUsd = 2641.0, closeUsd = 2648.0, timestampMs = 2_000L),
+      OhlcBar(openUsd = 2648.0, highUsd = 2652.0, lowUsd = 2645.0, closeUsd = 2651.0, timestampMs = 3_000L),
+      OhlcBar(openUsd = 2651.0, highUsd = 2656.0, lowUsd = 2649.0, closeUsd = 2654.0, timestampMs = 4_000L),
+    )
+    val grouped = GoldSilverMath.extractOhlcSeriesFromBars(
+      bars = bars,
+      minPrice = 300.0,
+      maxPrice = 30000.0,
+      groupSize = 2,
+      maxCandles = 48,
+    )
+    assertEquals(2, grouped.size)
+    assertEquals(2640.0, grouped[0].openUsd, 0.001)
+    assertEquals(2650.0, grouped[0].highUsd, 0.001)
+    assertEquals(2648.0, grouped[0].closeUsd, 0.001)
+    assertEquals(2648.0, grouped[1].openUsd, 0.001)
+    assertEquals(2656.0, grouped[1].highUsd, 0.001)
+    assertEquals(2654.0, grouped[1].closeUsd, 0.001)
+
+    val ticked = GoldSilverMath.updateOhlcSeriesWithLivePrice(grouped, 2660.0)
+    assertEquals(2, ticked.size)
+    assertEquals(2648.0, ticked[0].closeUsd, 0.001) // previous candle untouched
+    assertEquals(2660.0, ticked[1].highUsd, 0.001)  // last candle stretches high
+    assertEquals(2660.0, ticked[1].closeUsd, 0.001)
+  }
+
+  @Test
   fun buildOhlcSnapshotUi_updatesExtremesWithLiveSpotAndCalculatesPercentChange() {
     val bar = OhlcBar(openUsd = 2640.0, highUsd = 2652.0, lowUsd = 2638.0, closeUsd = 2648.0, timestampMs = 1_000L)
     val ui = GoldSilverMath.buildOhlcSnapshotUi(
@@ -359,5 +389,214 @@ class GoldSilverMathTest {
     assertEquals(85.0, GoldSilverMath.computeGoldSilverRatio(MetalState(ozInput = "2550"), MetalState(ozInput = "30"))!!, 0.0001)
     assertNull(GoldSilverMath.computeGoldSilverRatio(MetalState(ozInput = "2550"), MetalState(ozInput = "0")))
     assertNull(GoldSilverMath.computeGoldSilverRatio(MetalState(), MetalState(ozInput = "30")))
+  }
+
+  @Test
+  fun computePiece_and_currencyConversion_exposeUnifiedJewelerMarkupAndDualFx() {
+    val fx = 1600.0
+    val ozPrice = TROY_OUNCE_GRAMS * 100.0
+    val state = MetalState(
+      ozInput = ozPrice.toString(),
+      wtInput = "10",
+      weightUnit = WeightUnit.GRAM,
+      gradeVal = "24",
+      makingFeeInput = "10",
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.USD,
+      spreadInput = "2",
+      spreadMode = SpreadMode.PERCENT,
+    )
+    val res = GoldSilverMath.computePiece(MetalType.GOLD, state, fx)
+    assertEquals("$122.00", res.jewelerMarkupUsdText)
+    assertEquals("+12.20%", res.jewelerMarkupPctText)
+    assertEquals("$144.00", res.roundTripDiffUsdText)
+
+    val usdToIqd = GoldSilverMath.computeCurrencyConversion("100", 1671.0, isUsdToIqd = true)
+    assertTrue(usdToIqd.isValid)
+    assertEquals("$100.00", usdToIqd.usdText)
+    assertEquals("167,100 د.ع", usdToIqd.iqdText)
+
+    val iqdToUsd = GoldSilverMath.computeCurrencyConversion("1671000", 1671.0, isUsdToIqd = false)
+    assertTrue(iqdToUsd.isValid)
+    assertEquals("$1,000.00", iqdToUsd.usdText)
+  }
+
+  @Test
+  fun updateOhlcWithLivePrice_updatesHighLowCloseAndPreservesOpen() {
+    assertNull(GoldSilverMath.updateOhlcWithLivePrice(null, 2650.0))
+    val base = OhlcBar(openUsd = 2650.0, highUsd = 2655.0, lowUsd = 2645.0, closeUsd = 2652.0, timestampMs = 100L)
+
+    val invalid = GoldSilverMath.updateOhlcWithLivePrice(base, -5.0)
+    assertEquals(base, invalid)
+
+    val highTick = GoldSilverMath.updateOhlcWithLivePrice(base, 2662.5)!!
+    assertEquals(2650.0, highTick.openUsd, 0.0001)
+    assertEquals(2662.5, highTick.highUsd, 0.0001)
+    assertEquals(2645.0, highTick.lowUsd, 0.0001)
+    assertEquals(2662.5, highTick.closeUsd, 0.0001)
+
+    val lowTick = GoldSilverMath.updateOhlcWithLivePrice(highTick, 2639.25)!!
+    assertEquals(2650.0, lowTick.openUsd, 0.0001)
+    assertEquals(2662.5, lowTick.highUsd, 0.0001)
+    assertEquals(2639.25, lowTick.lowUsd, 0.0001)
+    assertEquals(2639.25, lowTick.closeUsd, 0.0001)
+  }
+
+  @Test
+  fun computePiece_makingOnlyHasZeroRoundTripSpreadAndAllUnitEquivalentsAreExact() {
+    val fx = 1600.0
+    val ozPrice = TROY_OUNCE_GRAMS * 100.0
+    val makingOnly = MetalState(
+      ozInput = ozPrice.toString(),
+      wtInput = "1",
+      weightUnit = WeightUnit.TOLA,
+      gradeVal = "21",
+      makingFeeInput = "10",
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.USD,
+      spreadInput = "",
+    )
+    val res = GoldSilverMath.computePiece(MetalType.GOLD, makingOnly, fx)
+    assertFalse(res.hasSpread)
+    assertEquals("$0.00", res.roundTripDiffUsdText)
+    assertEquals(5, res.unitEquivalents.size)
+    assertEquals("11.664", res.unitEquivalents.first { it.unit == WeightUnit.GRAM }.valueText)
+    assertEquals("1", res.unitEquivalents.first { it.unit == WeightUnit.TOLA }.valueText)
+
+    // Verify Silver 999.9, 999, 925, 900, 800 on $1.000/g pure silver (SILVER.decimals = 3)
+    val silverGramTable = GoldSilverMath.computeGramTable(
+      MetalType.SILVER,
+      MetalState(ozInput = TROY_OUNCE_GRAMS.toString()),
+      fx,
+    )
+    assertEquals("1.000", silverGramTable.first { it.grade.value == "999.9" }.usdPerGramText)
+    assertEquals("0.999", silverGramTable.first { it.grade.value == "999" }.usdPerGramText)
+    assertEquals("0.925", silverGramTable.first { it.grade.value == "925" }.usdPerGramText)
+    assertEquals("0.900", silverGramTable.first { it.grade.value == "900" }.usdPerGramText)
+    assertEquals("0.800", silverGramTable.first { it.grade.value == "800" }.usdPerGramText)
+  }
+
+  @Test
+  fun computeReverseBudget_roundTripsWithIqdMakingAndIqdFixedSpread() {
+    val fx = 1600.0
+    val ozPrice = TROY_OUNCE_GRAMS * 100.0 // $100/g raw 24k
+    // Suppose 10g of 24k = $1,000 + $10/g (16,000 IQD/g) making = $1,100 + 80,000 IQD ($50) total fixed spread = $1,150 = 1,840,000 IQD
+    val revState = MetalState(
+      ozInput = ozPrice.toString(),
+      gradeVal = "24",
+      makingFeeInput = "16000",
+      makingType = MakingType.PER_GRAM,
+      makingCurrency = MakingCurrency.IQD,
+      spreadInput = "80000",
+      spreadMode = SpreadMode.AMOUNT,
+      spreadScope = MakingType.TOTAL,
+      spreadCurrency = MakingCurrency.IQD,
+      budgetInput = "1840000",
+      budgetCurrency = MakingCurrency.IQD,
+    )
+    val rev = GoldSilverMath.computeReverseBudget(MetalType.GOLD, revState, fx)
+    assertTrue(rev.isValid)
+    assertEquals("10.00 غ", rev.gramsText)
+
+    val forward = GoldSilverMath.computePiece(
+      MetalType.GOLD,
+      revState.copy(wtInput = "10", weightUnit = WeightUnit.GRAM),
+      fx,
+    )
+    assertEquals("1,150.00", forward.totalUsdText)
+    assertEquals("1,840,000 دينار عراقي", forward.totalIqdText)
+  }
+
+  @Test
+  fun recordLiveQuote_recentersBboWhenSpotMovesWithoutIncomingBboAndBracketsSpot() {
+    val initial = GoldSilverMath.recordLiveQuote(
+      ms = MetalState(),
+      price = 2700.0,
+      bidUsd = 2699.5,
+      askUsd = 2700.5,
+    )
+    val movedUpWithoutBbo = GoldSilverMath.recordLiveQuote(
+      ms = initial,
+      price = 2720.0,
+      bidUsd = null,
+      askUsd = null,
+    )
+    assertEquals(2719.5, movedUpWithoutBbo.marketBidUsd!!, 0.0001)
+    assertEquals(2720.5, movedUpWithoutBbo.marketAskUsd!!, 0.0001)
+    assertTrue((movedUpWithoutBbo.marketBidUsd ?: 0.0) <= 2720.0)
+    assertTrue((movedUpWithoutBbo.marketAskUsd ?: 0.0) >= 2720.0)
+
+    val skewedIncomingBbo = GoldSilverMath.recordLiveQuote(
+      ms = movedUpWithoutBbo,
+      price = 2730.0,
+      bidUsd = 2731.0,
+      askUsd = 2729.0,
+    )
+    assertEquals(2729.0, skewedIncomingBbo.marketBidUsd!!, 0.0001)
+    assertEquals(2731.0, skewedIncomingBbo.marketAskUsd!!, 0.0001)
+  }
+
+  @Test
+  fun labels_purities_and_missingFxMarkupGuard_areExact() {
+    assertEquals("الفضة الخالصة (صافي 100%):", MetalType.SILVER.pureLabel)
+    val silver9999 = MetalType.SILVER.grades.first { it.value == "999.9" }
+    assertEquals(0.9999, silver9999.purity, 1e-7)
+
+    val popularGold = GoldSilverMath.computePopularKarats(
+      MetalType.GOLD,
+      MetalState(ozInput = TROY_OUNCE_GRAMS.toString()),
+      fxRate = 1600.0,
+    )
+    val k24 = popularGold.first { it.grade.value == "24" }
+    assertEquals("أونصة (31.103 غ)", k24.benchmarkLabel)
+
+    val iqdMarkupNoFx = GoldSilverMath.computePiece(
+      MetalType.SILVER,
+      MetalState(
+        ozInput = "31.1034768",
+        wtInput = "100",
+        weightUnit = WeightUnit.GRAM,
+        gradeVal = "925",
+        makingFeeInput = "5000",
+        makingType = MakingType.PER_GRAM,
+        makingCurrency = MakingCurrency.IQD,
+      ),
+      fxRate = null,
+    )
+    assertEquals("بحاجة لسعر الصرف", iqdMarkupNoFx.postUsdText)
+    assertEquals("—", iqdMarkupNoFx.totalUsdText)
+    assertEquals("بحاجة لسعر الصرف", iqdMarkupNoFx.jewelerMarkupUsdText)
+    assertEquals("", iqdMarkupNoFx.invoiceSummary)
+  }
+
+  @Test
+  fun liveOuncePriceChange_propagatesProportionallyAcrossAllOutputs() {
+    val fx = 1600.0
+    val oz1 = TROY_OUNCE_GRAMS * 80.0
+    val oz2 = TROY_OUNCE_GRAMS * 88.0 // +10% live ounce jump
+
+    val gold1 = MetalState(ozInput = oz1.toString(), wtInput = "10", weightUnit = WeightUnit.GRAM, gradeVal = "24", budgetInput = "880", budgetCurrency = MakingCurrency.USD)
+    val gold2 = gold1.copy(ozInput = oz2.toString())
+
+    val gram1 = GoldSilverMath.computeGramTable(MetalType.GOLD, gold1, fx).first { it.grade.value == "24" }
+    val gram2 = GoldSilverMath.computeGramTable(MetalType.GOLD, gold2, fx).first { it.grade.value == "24" }
+    assertEquals("80.00", gram1.usdPerGramText)
+    assertEquals("88.00", gram2.usdPerGramText)
+    assertEquals("140,800", gram2.iqdPerGramText)
+
+    val piece1 = GoldSilverMath.computePiece(MetalType.GOLD, gold1, fx)
+    val piece2 = GoldSilverMath.computePiece(MetalType.GOLD, gold2, fx)
+    assertEquals("800.00", piece1.totalUsdText)
+    assertEquals("880.00", piece2.totalUsdText)
+
+    val rev1 = GoldSilverMath.computeReverseBudget(MetalType.GOLD, gold1, fx)
+    val rev2 = GoldSilverMath.computeReverseBudget(MetalType.GOLD, gold2, fx)
+    assertEquals("11.00 غ", rev1.gramsText)
+    assertEquals("10.00 غ", rev2.gramsText)
+
+    val silver1 = MetalState(ozInput = "30.000", wtInput = "1", weightUnit = WeightUnit.TROY_OZ, gradeVal = "999.9")
+    val silver2 = silver1.copy(ozInput = "33.000")
+    assertEquals(80.0, GoldSilverMath.computeGoldSilverRatio(MetalState(ozInput = "2400"), silver1)!!, 0.001)
+    assertEquals(80.0, GoldSilverMath.computeGoldSilverRatio(MetalState(ozInput = "2640"), silver2)!!, 0.001)
   }
 }

@@ -18,6 +18,7 @@ data class CalcAccentPalette(
   val accentDeep: Color,
   val accentTint: Color,
   val accentGlow: Color,
+  val filigree: Color,
   val ingotTop: Color,
   val ingotMid: Color,
   val ingotBot: Color,
@@ -38,8 +39,9 @@ private val GoldPalette = CalcAccentPalette(
   accent = GoldAccent,
   accentHighlight = GoldHighlight,
   accentDeep = GoldDeep,
-  accentTint = Color(0x2BE7BA4B),
-  accentGlow = Color(0x75E7BA4B),
+  accentTint = Color(0x30EEC152),
+  accentGlow = Color(0x88EEC152),
+  filigree = Color(0x66FFE89B),
   ingotTop = GoldIngotTop,
   ingotMid = GoldIngotMid,
   ingotBot = GoldIngotBot,
@@ -52,16 +54,17 @@ private val GoldPalette = CalcAccentPalette(
   borderSoft = NavyGoldBorderSoft,
   textPrimary = IvoryText,
   textMuted = NavyGoldMuted,
-  bgHex = "#071429",
-  surfaceHex = "#0B1A34",
+  bgHex = "#061227",
+  surfaceHex = "#091833",
 )
 
 private val SilverPalette = CalcAccentPalette(
   accent = SilverAccent,
   accentHighlight = SilverHighlight,
   accentDeep = SilverDeep,
-  accentTint = Color(0x28D0DCE7),
-  accentGlow = Color(0x6BD0DCE7),
+  accentTint = Color(0x2CD5E2EE),
+  accentGlow = Color(0x7ED5E2EE),
+  filigree = Color(0x66F5FAFF),
   ingotTop = SilverIngotTop,
   ingotMid = SilverIngotMid,
   ingotBot = SilverIngotBot,
@@ -74,8 +77,8 @@ private val SilverPalette = CalcAccentPalette(
   borderSoft = NavySilverBorderSoft,
   textPrimary = PlatinumText,
   textMuted = NavySilverMuted,
-  bgHex = "#07152C",
-  surfaceHex = "#0A1B36",
+  bgHex = "#061329",
+  surfaceHex = "#081935",
 )
 
 val LocalCalcPalette = staticCompositionLocalOf { GoldPalette }

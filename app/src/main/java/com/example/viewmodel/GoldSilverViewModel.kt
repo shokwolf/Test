@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MetalPriceRepository
+import com.example.data.TradingViewSeriesUpdate
+import com.example.data.TradingViewTick
 import com.example.domain.GoldSilverMath
 import com.example.domain.MarketTimeUtils
 import com.example.model.CachedMarketSnapshot
 import com.example.model.ChartTimeframe
 import com.example.model.ConnectionMode
 import com.example.model.FxSource
+import com.example.model.MainSectionTab
 import com.example.model.MakingCurrency
 import com.example.model.MakingType
 import com.example.model.MarketSessionInfo
@@ -24,6 +27,7 @@ import com.example.model.SpreadMode
 import com.example.model.WeightChipSpec
 import com.example.model.WeightUnit
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -44,12 +48,16 @@ data class CalculatorUiState(
   val isFetchingOhlc: Boolean = false,
   val isInitialized: Boolean = false,
   val isOnline: Boolean = true,
+  val isRealtimeStreamActive: Boolean = false,
+  val activeFeedLabel: String = "",
   val connectionMode: ConnectionMode = ConnectionMode.LOADING,
-  val statusMessage: String = "جارٍ جلب أسعار البورصة...",
+  val statusMessage: String = "جارٍ الاتصال ببورصة TradingView...",
   val sessionInfo: MarketSessionInfo = MarketTimeUtils.getMarketSessionInfo(),
   val pricePulse: PricePulse = PricePulse(),
   val goldOhlcBar: OhlcBar? = null,
   val silverOhlcBar: OhlcBar? = null,
+  val goldOhlcHistory: List<OhlcBar> = emptyList(),
+  val silverOhlcHistory: List<OhlcBar> = emptyList(),
   val goldOhlcSource: String = "",
   val silverOhlcSource: String = "",
 )
@@ -64,22 +72,43 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   private var isForcedFetchRunning = false
   private var consecutiveQuoteFailures = 0
   private var lastFxApiFetchMs = 0L
-  private var lastBboFetchMs = 0L
   private var lastOhlcFetchMs = 0L
+  private var lastDiskCacheFlushMs = 0L
+  private var lastTvTickReceivedAtMs = 0L
   private var lastGoldPrice: Double? = null
   private var lastSilverPrice: Double? = null
+  @Volatile private var hasLiveGoldBaseline = false
+  @Volatile private var hasLiveSilverBaseline = false
+
+  private val pendingGoldTick = AtomicReference<TradingViewTick?>(null)
+  private val pendingSilverTick = AtomicReference<TradingViewTick?>(null)
+  private val pendingFxTick = AtomicReference<TradingViewTick?>(null)
+
   private var persistJob: Job? = null
   private val persistMutex = Mutex()
   private var liveFetchJob: Job? = null
   private var ohlcFetchJob: Job? = null
   private var pollJob: Job? = null
   private var pulseResetJob: Job? = null
+  private var tickFlushJob: Job? = null
 
   private fun silverOzDecimals(price: Double): Int =
     if (kotlin.math.abs(price * 100.0 - kotlin.math.round(price * 100.0)) >= 0.05) 3 else 2
 
+  private fun acceptGoldQuote(ms: MetalState, price: Double, force: Boolean = false): Boolean =
+    !hasLiveGoldBaseline || force || GoldSilverMath.isPriceSane(ms, price)
+
+  private fun acceptSilverQuote(ms: MetalState, price: Double, force: Boolean = false): Boolean =
+    !hasLiveSilverBaseline || force || GoldSilverMath.isPriceSane(ms, price)
+
   init {
     viewModelScope.launch {
+      // Pre-start WebSocket connection immediately in parallel with local state loading
+      val onlineNowInitial = repository.isCurrentlyOnline()
+      if (onlineNowInitial) {
+        repository.startTvRealtimeStream()
+      }
+
       val loaded = repository.loadState()
       val cached = repository.loadCachedSnapshot()
       val hydrated = hydrateMissingPricesFromCache(loaded, cached)
@@ -111,15 +140,21 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
             !hydrated.autoSync ->
               "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)"
             else ->
-              "جارٍ جلب أسعار البورصة..."
+              "جارٍ الاتصال ببورصة TradingView..."
           },
         )
       }
 
       startClockTicker()
       observeConnectivity()
+      observeTradingViewTicks()
+      observeTradingViewSeries()
       restartPollingLoop()
+
       if (onlineNow) {
+        if (hydrated.autoSync) {
+          repository.startTvRealtimeStream()
+        }
         if (hydrated.autoSync || (hydrated.fxAuto && hydrated.fxSource == FxSource.FX_API)) {
           fetchLivePrices(force = true)
         }
@@ -162,16 +197,263 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     return next
   }
 
+  private fun observeTradingViewTicks() {
+    viewModelScope.launch {
+      repository.tvLiveTicks.collect { tick ->
+        val s = _uiState.value.appState
+        if (!s.autoSync && !(tick.isFxUsdIqd && s.fxAuto && s.fxSource == FxSource.FX_API)) {
+          return@collect
+        }
+
+        lastTvTickReceivedAtMs = System.currentTimeMillis()
+        when {
+          tick.metal == MetalType.GOLD -> {
+            val existing = pendingGoldTick.get()
+            if (existing == null || tick.isPrimaryOanda || !existing.isPrimaryOanda) {
+              pendingGoldTick.set(tick)
+            }
+          }
+          tick.metal == MetalType.SILVER -> {
+            val existing = pendingSilverTick.get()
+            if (existing == null || tick.isPrimaryOanda || !existing.isPrimaryOanda) {
+              pendingSilverTick.set(tick)
+            }
+          }
+          tick.isFxUsdIqd -> pendingFxTick.set(tick)
+        }
+
+        if (tickFlushJob?.isActive != true) {
+          tickFlushJob = viewModelScope.launch {
+            delay(85L) // Coalesce burst ticks cleanly at ~12Hz max UI commit rate for silky 60fps UI
+            flushPendingTradingViewTicks()
+          }
+        }
+      }
+    }
+  }
+
+  private fun observeTradingViewSeries() {
+    viewModelScope.launch {
+      repository.tvSeriesUpdates.collect { update: TradingViewSeriesUpdate ->
+        if (update.bars.isEmpty()) return@collect
+        val targetMetal = when {
+          update.tvSymbol.contains("XAU") -> MetalType.GOLD
+          update.tvSymbol.contains("XAG") -> MetalType.SILVER
+          else -> return@collect
+        }
+        val activeTf = _uiState.value.appState.chartTimeframe
+        if (update.wsResolution != activeTf.tvWsResolution) return@collect
+
+        _uiState.update { prev ->
+          val curHistory = if (targetMetal == MetalType.GOLD) prev.goldOhlcHistory else prev.silverOhlcHistory
+          val mergedHistory = if (update.isSnapshot || curHistory.isEmpty()) {
+            update.bars.takeLast(48)
+          } else {
+            val map = LinkedHashMap<Long, OhlcBar>(curHistory.size + update.bars.size)
+            curHistory.forEach { map[it.timestampMs] = it }
+            update.bars.forEach { map[it.timestampMs] = it }
+            map.values.sortedBy { it.timestampMs }.takeLast(48)
+          }
+          val spot = MarketTimeUtils.parsePositive(
+            if (targetMetal == MetalType.GOLD) prev.appState.gold.ozInput else prev.appState.silver.ozInput,
+          )
+          val syncedSeries = if (spot != null) GoldSilverMath.updateOhlcSeriesWithLivePrice(mergedHistory, spot) else mergedHistory
+          val latestBar = syncedSeries.lastOrNull() ?: return@update prev
+
+          if (targetMetal == MetalType.GOLD) {
+            prev.copy(
+              goldOhlcBar = latestBar,
+              goldOhlcHistory = syncedSeries,
+              goldOhlcSource = update.source,
+            )
+          } else {
+            prev.copy(
+              silverOhlcBar = latestBar,
+              silverOhlcHistory = syncedSeries,
+              silverOhlcSource = update.source,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private fun flushPendingTradingViewTicks() {
+    val gTick = pendingGoldTick.getAndSet(null)
+    val sTick = pendingSilverTick.getAndSet(null)
+    val fxTick = pendingFxTick.getAndSet(null)
+    if (gTick == null && sTick == null && fxTick == null) return
+
+    val nowMs = System.currentTimeMillis()
+    val formattedTime = MarketTimeUtils.formatIraqTimestamp(nowMs)
+    consecutiveQuoteFailures = 0
+
+    var goldDir = 0
+    var silverDir = 0
+    var snapshotForDisk: CachedMarketSnapshot? = null
+
+    _uiState.update { prev ->
+      var nextState = prev.appState
+      var nextCache = prev.cachedSnapshot
+      var anyAccepted = false
+      var nextGoldOhlc = prev.goldOhlcBar
+      var nextSilverOhlc = prev.silverOhlcBar
+      var nextGoldHistory = prev.goldOhlcHistory
+      var nextSilverHistory = prev.silverOhlcHistory
+      var nextGoldOhlcSource = prev.goldOhlcSource
+      var nextSilverOhlcSource = prev.silverOhlcSource
+
+      if (gTick != null && nextState.autoSync && acceptGoldQuote(nextState.gold, gTick.priceUsd)) {
+        anyAccepted = true
+        hasLiveGoldBaseline = true
+        var updatedGold = GoldSilverMath.recordLiveQuote(
+          ms = nextState.gold,
+          price = gTick.priceUsd,
+          bidUsd = gTick.bidUsd,
+          askUsd = gTick.askUsd,
+        )
+        val gStr = MarketTimeUtils.formatFixedInput(gTick.priceUsd, 2)
+        val prevG = lastGoldPrice
+        if (prevG != null && gTick.priceUsd != prevG) {
+          goldDir = if (gTick.priceUsd > prevG) 1 else -1
+        }
+        lastGoldPrice = gTick.priceUsd
+        updatedGold = updatedGold.copy(ozInput = gStr)
+        nextState = nextState.copy(gold = updatedGold)
+        nextCache = nextCache.copy(
+          goldOzUsd = gTick.priceUsd,
+          goldSource = "TradingView (${gTick.tvSymbol})",
+        )
+        if (nextGoldOhlc == null && nextState.chartTimeframe == ChartTimeframe.D1 && gTick.openUsd != null && gTick.highUsd != null && gTick.lowUsd != null) {
+          nextGoldOhlc = OhlcBar(
+            openUsd = gTick.openUsd,
+            highUsd = kotlin.math.max(gTick.highUsd, gTick.priceUsd),
+            lowUsd = kotlin.math.min(gTick.lowUsd, gTick.priceUsd),
+            closeUsd = gTick.priceUsd,
+            timestampMs = nowMs,
+          )
+          if (nextGoldOhlcSource.isBlank()) nextGoldOhlcSource = "TradingView (${gTick.tvSymbol})"
+        } else {
+          nextGoldOhlc = GoldSilverMath.updateOhlcWithLivePrice(nextGoldOhlc, gTick.priceUsd)
+        }
+        nextGoldHistory = GoldSilverMath.updateOhlcSeriesWithLivePrice(nextGoldHistory, gTick.priceUsd)
+      }
+
+      if (sTick != null && nextState.autoSync && acceptSilverQuote(nextState.silver, sTick.priceUsd)) {
+        anyAccepted = true
+        hasLiveSilverBaseline = true
+        var updatedSilver = GoldSilverMath.recordLiveQuote(
+          ms = nextState.silver,
+          price = sTick.priceUsd,
+          bidUsd = sTick.bidUsd,
+          askUsd = sTick.askUsd,
+        )
+        val sStr = MarketTimeUtils.formatFixedInput(sTick.priceUsd, silverOzDecimals(sTick.priceUsd))
+        val prevS = lastSilverPrice
+        if (prevS != null && sTick.priceUsd != prevS) {
+          silverDir = if (sTick.priceUsd > prevS) 1 else -1
+        }
+        lastSilverPrice = sTick.priceUsd
+        updatedSilver = updatedSilver.copy(ozInput = sStr)
+        nextState = nextState.copy(silver = updatedSilver)
+        nextCache = nextCache.copy(
+          silverOzUsd = sTick.priceUsd,
+          silverSource = "TradingView (${sTick.tvSymbol})",
+        )
+        if (nextSilverOhlc == null && nextState.chartTimeframe == ChartTimeframe.D1 && sTick.openUsd != null && sTick.highUsd != null && sTick.lowUsd != null) {
+          nextSilverOhlc = OhlcBar(
+            openUsd = sTick.openUsd,
+            highUsd = kotlin.math.max(sTick.highUsd, sTick.priceUsd),
+            lowUsd = kotlin.math.min(sTick.lowUsd, sTick.priceUsd),
+            closeUsd = sTick.priceUsd,
+            timestampMs = nowMs,
+          )
+          if (nextSilverOhlcSource.isBlank()) nextSilverOhlcSource = "TradingView (${sTick.tvSymbol})"
+        } else {
+          nextSilverOhlc = GoldSilverMath.updateOhlcWithLivePrice(nextSilverOhlc, sTick.priceUsd)
+        }
+        nextSilverHistory = GoldSilverMath.updateOhlcSeriesWithLivePrice(nextSilverHistory, sTick.priceUsd)
+      }
+
+      if (fxTick != null && nextState.fxAuto && nextState.fxSource == FxSource.FX_API && fxTick.priceUsd > 100.0) {
+        anyAccepted = true
+        val fxStr = MarketTimeUtils.formatCleanDecimal(fxTick.priceUsd, 2)
+        nextState = nextState.copy(fxApiRate = fxStr, fxInput = fxStr)
+        nextCache = nextCache.copy(usdToIqdApi = fxTick.priceUsd)
+      }
+
+      if (!anyAccepted) return@update prev
+
+      nextCache = nextCache.copy(
+        fetchedAtMillis = nowMs,
+        fetchedAtFormatted = formattedTime,
+      )
+      nextState = nextState.copy(lastSyncTime = formattedTime)
+      snapshotForDisk = nextCache
+
+      val sess = MarketTimeUtils.getMarketSessionInfo(nowMs)
+      val statusTxt = if (sess.isOpen) {
+        "بث TradingView لحظي مباشر ⚡"
+      } else {
+        "TradingView متصل (السوق مغلق — أسعار الإغلاق)"
+      }
+
+      prev.copy(
+        appState = nextState,
+        cachedSnapshot = nextCache,
+        cacheAgeText = "الآن",
+        isFetchingNow = false,
+        isOnline = true,
+        isRealtimeStreamActive = true,
+        activeFeedLabel = "TradingView مباشر ⚡",
+        connectionMode = ConnectionMode.ONLINE,
+        statusMessage = statusTxt,
+        sessionInfo = sess,
+        pricePulse = if (goldDir != 0 || silverDir != 0) PricePulse(goldDir, silverDir) else prev.pricePulse,
+        goldOhlcBar = nextGoldOhlc,
+        silverOhlcBar = nextSilverOhlc,
+        goldOhlcHistory = nextGoldHistory,
+        silverOhlcHistory = nextSilverHistory,
+        goldOhlcSource = nextGoldOhlcSource,
+        silverOhlcSource = nextSilverOhlcSource,
+      )
+    }
+
+    if (goldDir != 0 || silverDir != 0) {
+      pulseResetJob?.cancel()
+      pulseResetJob = viewModelScope.launch {
+        delay(450L)
+        _uiState.update { it.copy(pricePulse = PricePulse()) }
+      }
+    }
+
+    snapshotForDisk?.let { snap ->
+      if (nowMs - lastDiskCacheFlushMs >= 4_000L) {
+        lastDiskCacheFlushMs = nowMs
+        viewModelScope.launch { repository.saveCachedSnapshot(snap) }
+        schedulePersist(immediate = false)
+      }
+    }
+  }
+
   private fun startClockTicker() {
     viewModelScope.launch {
       while (true) {
         _uiState.update { current ->
           val nowMs = System.currentTimeMillis()
           val fetchedAt = current.cachedSnapshot.fetchedAtMillis
-          current.copy(
-            sessionInfo = MarketTimeUtils.getMarketSessionInfo(nowMs),
-            cacheAgeText = if (fetchedAt > 0L) MarketTimeUtils.formatRelativeAgeArabic(fetchedAt, nowMs) else "",
-          )
+          val nextSess = MarketTimeUtils.getMarketSessionInfo(nowMs)
+          val nextAge = if (fetchedAt > 0L) MarketTimeUtils.formatRelativeAgeArabic(fetchedAt, nowMs) else ""
+          val streamAlive = repository.isTvStreamConnected.value && (nowMs - lastTvTickReceivedAtMs) < 12_000L
+          if (nextSess == current.sessionInfo && nextAge == current.cacheAgeText && streamAlive == current.isRealtimeStreamActive) {
+            current
+          } else {
+            current.copy(
+              sessionInfo = nextSess,
+              cacheAgeText = nextAge,
+              isRealtimeStreamActive = streamAlive,
+            )
+          }
         }
         delay(1000L)
       }
@@ -198,14 +480,24 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
             !current.appState.autoSync -> ConnectionMode.MANUAL_PAUSED
             else -> current.connectionMode
           }
-          current.copy(isOnline = online, connectionMode = mode, statusMessage = msg)
+          current.copy(
+            isOnline = online,
+            isRealtimeStreamActive = online && repository.isTvStreamConnected.value,
+            connectionMode = mode,
+            statusMessage = msg,
+          )
         }
         if (online && !wasOnline) {
           val s = _uiState.value.appState
+          if (s.autoSync) {
+            repository.reconnectTvRealtimeStream()
+          }
           if (s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)) {
             fetchLivePrices(force = true)
           }
           fetchOhlcForActive(force = true)
+        } else if (!online) {
+          repository.stopTvRealtimeStream()
         }
         wasOnline = online
       }
@@ -226,9 +518,23 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
         val s = _uiState.value.appState
         val shouldPoll = s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)
         if (shouldPoll && repository.isCurrentlyOnline()) {
-          fetchLivePrices(force = false)
           val nowMs = System.currentTimeMillis()
-          if (nowMs - lastOhlcFetchMs >= 30_000L) {
+          val streamActiveAndFresh = repository.isTvStreamConnected.value &&
+            (nowMs - lastTvTickReceivedAtMs) < 4_000L &&
+            (!s.fxAuto || s.fxSource != FxSource.FX_API || (nowMs - lastFxApiFetchMs) < 25_000L)
+
+          if (!streamActiveAndFresh) {
+            if (s.autoSync && !repository.isTvStreamConnected.value) {
+              repository.startTvRealtimeStream()
+            }
+            fetchLivePrices(force = false)
+          }
+
+          val ohlcIntervalMs = when (s.chartTimeframe) {
+            ChartTimeframe.M1, ChartTimeframe.M5, ChartTimeframe.M15 -> 10_000L
+            else -> 25_000L
+          }
+          if (nowMs - lastOhlcFetchMs >= ohlcIntervalMs) {
             fetchOhlcForActive(force = false)
           }
         }
@@ -246,22 +552,50 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     ohlcFetchJob = viewModelScope.launch {
       val s = _uiState.value.appState
       val activeMetal = s.activeMetal
+      val otherMetal = if (activeMetal == MetalType.GOLD) MetalType.SILVER else MetalType.GOLD
       val tf = s.chartTimeframe
       lastOhlcFetchMs = System.currentTimeMillis()
       _uiState.update { it.copy(isFetchingOhlc = true) }
       try {
-        val res = repository.fetchOhlcSnapshot(activeMetal.symbol, tf)
-        if (res != null) {
-          val (bar, source) = res
-          _uiState.update { cur ->
-            if (activeMetal == MetalType.GOLD) {
-              cur.copy(goldOhlcBar = bar, goldOhlcSource = source, isFetchingOhlc = false)
-            } else {
-              cur.copy(silverOhlcBar = bar, silverOhlcSource = source, isFetchingOhlc = false)
+        coroutineScope {
+          val activeDeferred = async { repository.fetchOhlcSeries(activeMetal.symbol, tf) }
+          val otherDeferred = async { repository.fetchOhlcSeries(otherMetal.symbol, tf) }
+
+          val activeRes = activeDeferred.await()
+          if (activeRes != null) {
+            val (rawSeries, source) = activeRes
+            _uiState.update { cur ->
+              val spot = MarketTimeUtils.parsePositive(
+                if (activeMetal == MetalType.GOLD) cur.appState.gold.ozInput else cur.appState.silver.ozInput,
+              )
+              val syncedSeries = if (spot != null) GoldSilverMath.updateOhlcSeriesWithLivePrice(rawSeries, spot) else rawSeries
+              val latestBar = syncedSeries.lastOrNull()
+              if (activeMetal == MetalType.GOLD) {
+                cur.copy(goldOhlcBar = latestBar, goldOhlcHistory = syncedSeries, goldOhlcSource = source, isFetchingOhlc = false)
+              } else {
+                cur.copy(silverOhlcBar = latestBar, silverOhlcHistory = syncedSeries, silverOhlcSource = source, isFetchingOhlc = false)
+              }
+            }
+          } else {
+            _uiState.update { it.copy(isFetchingOhlc = false) }
+          }
+
+          val otherRes = otherDeferred.await()
+          if (otherRes != null) {
+            val (rawSeries, source) = otherRes
+            _uiState.update { cur ->
+              val spot = MarketTimeUtils.parsePositive(
+                if (otherMetal == MetalType.GOLD) cur.appState.gold.ozInput else cur.appState.silver.ozInput,
+              )
+              val syncedSeries = if (spot != null) GoldSilverMath.updateOhlcSeriesWithLivePrice(rawSeries, spot) else rawSeries
+              val latestBar = syncedSeries.lastOrNull()
+              if (otherMetal == MetalType.GOLD) {
+                cur.copy(goldOhlcBar = latestBar, goldOhlcHistory = syncedSeries, goldOhlcSource = source)
+              } else {
+                cur.copy(silverOhlcBar = latestBar, silverOhlcHistory = syncedSeries, silverOhlcSource = source)
+              }
             }
           }
-        } else {
-          _uiState.update { it.copy(isFetchingOhlc = false) }
         }
       } finally {
         _uiState.update { it.copy(isFetchingOhlc = false) }
@@ -295,6 +629,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       _uiState.update {
         it.copy(
           connectionMode = ConnectionMode.MANUAL_PAUSED,
+          isRealtimeStreamActive = false,
           statusMessage = "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)",
         )
       }
@@ -306,6 +641,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       _uiState.update {
         it.copy(
           isOnline = false,
+          isRealtimeStreamActive = false,
           connectionMode = ConnectionMode.OFFLINE,
           statusMessage = if (cache.hasAnyPrice) {
             "غير متصل — عرض آخر أسعار مخزّنة (${cache.fetchedAtFormatted})"
@@ -323,24 +659,19 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           isFetchingNow = true,
           isOnline = true,
           connectionMode = if (force || s.lastSyncTime.isBlank()) ConnectionMode.LOADING else it.connectionMode,
-          statusMessage = if (force || s.lastSyncTime.isBlank()) "جارٍ تحديث أسعار البورصة..." else it.statusMessage,
+          statusMessage = if (force || s.lastSyncTime.isBlank()) "جارٍ تحديث أسعار البورصة من TradingView..." else it.statusMessage,
         )
       }
 
       try {
         val nowMs = System.currentTimeMillis()
-        val fxCooldown = if (s.fxApiRate.isBlank()) 5_000L else 30_000L
+        val fxCooldown = if (s.fxApiRate.isBlank()) 4_000L else 25_000L
         val fetchFxNow = needFxApi && (force || nowMs - lastFxApiFetchMs >= fxCooldown)
-        val needBboNow = force || (s.gold.marketBidUsd == null || s.silver.marketBidUsd == null) || (nowMs - lastBboFetchMs >= 20_000L)
-        if (needBboNow) lastBboFetchMs = nowMs
 
-        val goldDeferred = async { repository.fetchMetalQuote("XAU", includeBbo = needBboNow) }
-        val silverDeferred = async { repository.fetchMetalQuote("XAG", includeBbo = needBboNow) }
-        val fxDeferred = if (fetchFxNow) async { repository.fetchUsdToIqdRate() } else null
-
-        val qGold = goldDeferred.await()
-        val qSilver = silverDeferred.await()
-        val fxApiVal = fxDeferred?.await()
+        val bundle = repository.fetchFastMarketBundle(fetchFxApi = fetchFxNow)
+        val qGold = bundle.gold
+        val qSilver = bundle.silver
+        val fxApiVal = bundle.usdToIqdApi
 
         if (qGold == null && qSilver == null && fxApiVal == null) {
           consecutiveQuoteFailures++
@@ -375,51 +706,55 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
           var nextCache = prev.cachedSnapshot
           var anyAcceptedUpdate = false
 
-          if (qGold != null && GoldSilverMath.isPriceSane(nextState.gold, qGold.priceUsd)) {
+          val qGoldAccepted = qGold?.takeIf { acceptGoldQuote(nextState.gold, it.priceUsd, force) }
+          if (qGoldAccepted != null) {
             anyAcceptedUpdate = true
+            hasLiveGoldBaseline = true
             var updatedGold = GoldSilverMath.recordLiveQuote(
               ms = nextState.gold,
-              price = qGold.priceUsd,
-              bidUsd = qGold.bidUsd,
-              askUsd = qGold.askUsd,
+              price = qGoldAccepted.priceUsd,
+              bidUsd = qGoldAccepted.bidUsd,
+              askUsd = qGoldAccepted.askUsd,
             )
             if (nextState.autoSync) {
-              val gStr = MarketTimeUtils.formatFixedInput(qGold.priceUsd, 2)
+              val gStr = MarketTimeUtils.formatFixedInput(qGoldAccepted.priceUsd, 2)
               val prevG = lastGoldPrice
-              if (prevG != null && qGold.priceUsd != prevG) {
-                goldDir = if (qGold.priceUsd > prevG) 1 else -1
+              if (prevG != null && qGoldAccepted.priceUsd != prevG) {
+                goldDir = if (qGoldAccepted.priceUsd > prevG) 1 else -1
               }
-              lastGoldPrice = qGold.priceUsd
+              lastGoldPrice = qGoldAccepted.priceUsd
               updatedGold = updatedGold.copy(ozInput = gStr)
             }
             nextState = nextState.copy(gold = updatedGold)
             nextCache = nextCache.copy(
-              goldOzUsd = qGold.priceUsd,
-              goldSource = qGold.source,
+              goldOzUsd = qGoldAccepted.priceUsd,
+              goldSource = qGoldAccepted.source,
             )
           }
 
-          if (qSilver != null && GoldSilverMath.isPriceSane(nextState.silver, qSilver.priceUsd)) {
+          val qSilverAccepted = qSilver?.takeIf { acceptSilverQuote(nextState.silver, it.priceUsd, force) }
+          if (qSilverAccepted != null) {
             anyAcceptedUpdate = true
+            hasLiveSilverBaseline = true
             var updatedSilver = GoldSilverMath.recordLiveQuote(
               ms = nextState.silver,
-              price = qSilver.priceUsd,
-              bidUsd = qSilver.bidUsd,
-              askUsd = qSilver.askUsd,
+              price = qSilverAccepted.priceUsd,
+              bidUsd = qSilverAccepted.bidUsd,
+              askUsd = qSilverAccepted.askUsd,
             )
             if (nextState.autoSync) {
-              val sStr = MarketTimeUtils.formatFixedInput(qSilver.priceUsd, silverOzDecimals(qSilver.priceUsd))
+              val sStr = MarketTimeUtils.formatFixedInput(qSilverAccepted.priceUsd, silverOzDecimals(qSilverAccepted.priceUsd))
               val prevS = lastSilverPrice
-              if (prevS != null && qSilver.priceUsd != prevS) {
-                silverDir = if (qSilver.priceUsd > prevS) 1 else -1
+              if (prevS != null && qSilverAccepted.priceUsd != prevS) {
+                silverDir = if (qSilverAccepted.priceUsd > prevS) 1 else -1
               }
-              lastSilverPrice = qSilver.priceUsd
+              lastSilverPrice = qSilverAccepted.priceUsd
               updatedSilver = updatedSilver.copy(ozInput = sStr)
             }
             nextState = nextState.copy(silver = updatedSilver)
             nextCache = nextCache.copy(
-              silverOzUsd = qSilver.priceUsd,
-              silverSource = qSilver.source,
+              silverOzUsd = qSilverAccepted.priceUsd,
+              silverSource = qSilverAccepted.source,
             )
           }
 
@@ -450,11 +785,35 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
             2 -> "ثانيتين"
             else -> "${nextState.pollSec} ثوانٍ"
           }
+          val isTvSource = (nextState.activeMetal == MetalType.GOLD && qGold?.source?.contains("TradingView") == true) ||
+            (nextState.activeMetal == MetalType.SILVER && qSilver?.source?.contains("TradingView") == true)
+          val streamConnected = repository.isTvStreamConnected.value
           val statusSuffix = when {
             !nextState.autoSync -> "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)"
+            sess.isOpen && streamConnected -> "بث TradingView لحظي مباشر ⚡"
+            sess.isOpen && isTvSource -> "متصل بـ TradingView — تحديث كل $pollLabel"
             sess.isOpen -> "متصل — تحديث فوري كل $pollLabel"
             else -> "متصل (السوق مغلق — أسعار الإغلاق)"
           }
+
+          val baseGoldBar = prev.goldOhlcBar ?: if (nextState.chartTimeframe == ChartTimeframe.D1) bundle.goldOhlc else null
+          val baseSilverBar = prev.silverOhlcBar ?: if (nextState.chartTimeframe == ChartTimeframe.D1) bundle.silverOhlc else null
+
+          val nextGoldOhlc = if (qGoldAccepted != null) {
+            GoldSilverMath.updateOhlcWithLivePrice(baseGoldBar, qGoldAccepted.priceUsd)
+          } else baseGoldBar
+
+          val nextSilverOhlc = if (qSilverAccepted != null) {
+            GoldSilverMath.updateOhlcWithLivePrice(baseSilverBar, qSilverAccepted.priceUsd)
+          } else baseSilverBar
+
+          val nextGoldHistory = if (qGoldAccepted != null) {
+            GoldSilverMath.updateOhlcSeriesWithLivePrice(prev.goldOhlcHistory, qGoldAccepted.priceUsd)
+          } else prev.goldOhlcHistory
+
+          val nextSilverHistory = if (qSilverAccepted != null) {
+            GoldSilverMath.updateOhlcSeriesWithLivePrice(prev.silverOhlcHistory, qSilverAccepted.priceUsd)
+          } else prev.silverOhlcHistory
 
           prev.copy(
             appState = nextState,
@@ -462,21 +821,32 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
             cacheAgeText = if (nextCache.fetchedAtMillis > 0L) MarketTimeUtils.formatRelativeAgeArabic(nextCache.fetchedAtMillis, nowMs) else "",
             isFetchingNow = false,
             isOnline = true,
+            isRealtimeStreamActive = streamConnected,
+            activeFeedLabel = if (isTvSource || streamConnected) "TradingView ⚡" else (qGold?.source ?: qSilver?.source ?: ""),
             connectionMode = nextMode,
             statusMessage = statusSuffix,
             sessionInfo = sess,
             pricePulse = PricePulse(goldDirection = goldDir, silverDirection = silverDir),
+            goldOhlcBar = nextGoldOhlc,
+            silverOhlcBar = nextSilverOhlc,
+            goldOhlcHistory = nextGoldHistory,
+            silverOhlcHistory = nextSilverHistory,
+            goldOhlcSource = prev.goldOhlcSource.ifBlank { if (bundle.goldOhlc != null) "TradingView (OANDA:XAUUSD)" else "" },
+            silverOhlcSource = prev.silverOhlcSource.ifBlank { if (bundle.silverOhlc != null) "TradingView (OANDA:XAGUSD)" else "" },
           )
         }
 
         updatedSnapshotToSave?.let { snap ->
-          viewModelScope.launch { repository.saveCachedSnapshot(snap) }
+          if (force || nowMs - lastDiskCacheFlushMs >= 4_000L) {
+            lastDiskCacheFlushMs = nowMs
+            viewModelScope.launch { repository.saveCachedSnapshot(snap) }
+          }
         }
 
         if (goldDir != 0 || silverDir != 0) {
           pulseResetJob?.cancel()
           pulseResetJob = viewModelScope.launch {
-            delay(500L)
+            delay(450L)
             _uiState.update { it.copy(pricePulse = PricePulse()) }
           }
         }
@@ -529,7 +899,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     } else {
       if (persistJob?.isActive == true) return
       persistJob = viewModelScope.launch {
-        delay(1200L)
+        delay(2_500L)
         persistMutex.withLock {
           repository.saveState(_uiState.value.appState)
         }
@@ -556,32 +926,93 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     fetchOhlcForActive(force = true)
   }
 
+  fun selectSubTab(subTab: MainSectionTab) {
+    _uiState.update { current ->
+      val s = current.appState
+      if (s.subTabFor(s.activeMetal) == subTab) return@update current
+      val nextApp = if (s.activeMetal == MetalType.GOLD) {
+        s.copy(goldSubTab = subTab)
+      } else {
+        s.copy(silverSubTab = subTab)
+      }
+      current.copy(appState = nextApp)
+    }
+    schedulePersist(immediate = true)
+  }
+
+  fun selectMetalAndSubTab(metal: MetalType, subTab: MainSectionTab) {
+    val changedMetal = _uiState.value.appState.activeMetal != metal
+    _uiState.update { current ->
+      val s = current.appState
+      val nextApp = if (metal == MetalType.GOLD) {
+        s.copy(activeMetal = MetalType.GOLD, goldSubTab = subTab)
+      } else {
+        s.copy(activeMetal = MetalType.SILVER, silverSubTab = subTab)
+      }
+      current.copy(appState = nextApp)
+    }
+    schedulePersist(immediate = true)
+    if (changedMetal) fetchOhlcForActive(force = true)
+  }
+
   fun setPollSec(sec: Int) {
     if (sec !in setOf(1, 2, 5)) return
     _uiState.update {
       it.copy(appState = it.appState.copy(pollSec = sec, autoSync = true))
     }
     schedulePersist(immediate = true)
+    repository.startTvRealtimeStream()
     restartPollingLoop()
     fetchLivePrices(force = true)
   }
 
   fun toggleAutoSync() {
     val nextAuto = !_uiState.value.appState.autoSync
-    _uiState.update {
-      it.copy(
-        appState = it.appState.copy(autoSync = nextAuto),
-        connectionMode = if (!nextAuto) ConnectionMode.MANUAL_PAUSED else it.connectionMode,
-        statusMessage = if (!nextAuto) "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)" else it.statusMessage,
+    if (nextAuto) {
+      hasLiveGoldBaseline = false
+      hasLiveSilverBaseline = false
+    }
+    _uiState.update { current ->
+      var nextApp = current.appState.copy(autoSync = nextAuto)
+      if (nextAuto) {
+        current.cachedSnapshot.goldOzUsd?.let { g ->
+          lastGoldPrice = g
+          nextApp = nextApp.copy(
+            gold = nextApp.gold.copy(
+              ozInput = MarketTimeUtils.formatFixedInput(g, 2),
+              lastSeenOz = g,
+            ),
+          )
+        }
+        current.cachedSnapshot.silverOzUsd?.let { s ->
+          lastSilverPrice = s
+          nextApp = nextApp.copy(
+            silver = nextApp.silver.copy(
+              ozInput = MarketTimeUtils.formatFixedInput(s, silverOzDecimals(s)),
+              lastSeenOz = s,
+            ),
+          )
+        }
+      }
+      current.copy(
+        appState = nextApp,
+        isRealtimeStreamActive = nextAuto && repository.isTvStreamConnected.value,
+        connectionMode = if (!nextAuto) ConnectionMode.MANUAL_PAUSED else current.connectionMode,
+        statusMessage = if (!nextAuto) "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)" else current.statusMessage,
       )
     }
     schedulePersist(immediate = true)
     if (nextAuto) {
+      repository.startTvRealtimeStream()
       fetchLivePrices(force = true)
+    } else {
+      repository.stopTvRealtimeStream()
     }
   }
 
   fun manualRefresh() {
+    hasLiveGoldBaseline = false
+    hasLiveSilverBaseline = false
     _uiState.update { current ->
       var nextApp = current.appState.copy(autoSync = true)
       if (nextApp.fxSource != FxSource.MANUAL) {
@@ -593,19 +1024,32 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       current.copy(appState = nextApp)
     }
     schedulePersist(immediate = true)
+    repository.reconnectTvRealtimeStream()
     fetchLivePrices(force = true)
     fetchOhlcForActive(force = true)
   }
 
   fun setChartTimeframe(tf: ChartTimeframe) {
     if (_uiState.value.appState.chartTimeframe == tf) return
-    _uiState.update { it.copy(appState = it.appState.copy(chartTimeframe = tf)) }
+    _uiState.update {
+      it.copy(
+        appState = it.appState.copy(chartTimeframe = tf),
+        goldOhlcBar = null,
+        silverOhlcBar = null,
+        goldOhlcHistory = emptyList(),
+        silverOhlcHistory = emptyList(),
+        goldOhlcSource = "",
+        silverOhlcSource = "",
+        isFetchingOhlc = repository.isCurrentlyOnline(),
+      )
+    }
     schedulePersist(immediate = true)
     fetchOhlcForActive(force = true)
   }
 
   fun onOzInputChange(value: String) {
     val clean = MarketTimeUtils.sanitizeDecimalInput(value)
+    repository.stopTvRealtimeStream()
     _uiState.update { current ->
       val wasAuto = current.appState.autoSync
       val active = current.appState.activeMetal
@@ -616,6 +1060,7 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
       )
       current.copy(
         appState = nextApp,
+        isRealtimeStreamActive = false,
         connectionMode = if (wasAuto || current.isOnline) ConnectionMode.MANUAL_PAUSED else ConnectionMode.OFFLINE,
         statusMessage = if (wasAuto) "تعديل يدوي — التحديث التلقائي متوقف مؤقتاً" else current.statusMessage,
       )
@@ -847,6 +1292,9 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
     }
     val s = _uiState.value.appState
     if (onlineNow) {
+      if (s.autoSync) {
+        repository.startTvRealtimeStream()
+      }
       if (s.autoSync || (s.fxAuto && s.fxSource == FxSource.FX_API)) {
         fetchLivePrices(force = true)
       }
@@ -855,8 +1303,18 @@ class GoldSilverViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onLifecyclePause() {
+    repository.stopTvRealtimeStream()
     if (_uiState.value.isInitialized) {
       schedulePersist(immediate = true)
+      val snap = _uiState.value.cachedSnapshot
+      if (snap.hasAnyPrice) {
+        viewModelScope.launch { repository.saveCachedSnapshot(snap) }
+      }
     }
+  }
+
+  override fun onCleared() {
+    repository.stopTvRealtimeStream()
+    super.onCleared()
   }
 }

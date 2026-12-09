@@ -40,7 +40,7 @@ enum class MetalType(
     gradeColumnLabel = "النقاوة",
     pieceTitle = "قيمة قطعة / سبيكة فضة",
     gradeLabel = "درجة النقاوة",
-    pureLabel = "الفضة الخالصة (999):",
+    pureLabel = "الفضة الخالصة (صافي 100%):",
     defaultGrade = "925",
     decimals = 3,
   );
@@ -147,20 +147,21 @@ enum class FxSource(
 enum class ChartTimeframe(
   val label: String,
   val tvInterval: String,
+  val tvWsResolution: String,
   val yahooRange: String,
   val yahooInterval: String,
   val binanceInterval: String,
   val ohlcGroupSize: Int,
   val statusLabel: String,
 ) {
-  M1("1د", "1", "1d", "1m", "1m", 1, "دقيقة واحدة (1m)"),
-  M5("5د", "5", "5d", "5m", "5m", 1, "5 دقائق (5m)"),
-  M15("15د", "15", "5d", "15m", "15m", 1, "15 دقيقة (15m)"),
-  H1("1س", "60", "1mo", "1h", "1h", 1, "ساعة واحدة (1h)"),
-  H4("4س", "240", "1mo", "1h", "4h", 4, "4 ساعات (4h)"),
-  D1("يومي", "D", "6mo", "1d", "1d", 1, "يومي (1D)"),
-  W1("أسبوعي", "W", "2y", "1wk", "1w", 1, "أسبوعي (1W)"),
-  MO1("شهري", "M", "5y", "1mo", "1M", 1, "شهري (1M)"),
+  M1("1د", "1", "1", "1d", "1m", "1m", 1, "دقيقة واحدة (1m)"),
+  M5("5د", "5", "5", "5d", "5m", "5m", 1, "5 دقائق (5m)"),
+  M15("15د", "15", "15", "5d", "15m", "15m", 1, "15 دقيقة (15m)"),
+  H1("1س", "60", "60", "1mo", "1h", "1h", 1, "ساعة واحدة (1h)"),
+  H4("4س", "240", "240", "1mo", "1h", "4h", 4, "4 ساعات (4h)"),
+  D1("يومي", "D", "1D", "6mo", "1d", "1d", 1, "يومي (1D)"),
+  W1("أسبوعي", "W", "1W", "2y", "1wk", "1w", 1, "أسبوعي (1W)"),
+  MO1("شهري", "M", "1M", "5y", "1mo", "1M", 1, "شهري (1M)"),
 }
 
 enum class ConnectionMode {
@@ -169,6 +170,35 @@ enum class ConnectionMode {
   OFFLINE,
   MANUAL_PAUSED,
 }
+
+enum class MainSectionTab(
+  val title: String,
+  val shortTitle: String,
+  val tag: String,
+) {
+  EXCHANGE(
+    title = "مؤشر البورصة",
+    shortTitle = "البورصة",
+    tag = "main_tab_exchange",
+  ),
+  CALCULATOR(
+    title = "الحاسبة والميزان",
+    shortTitle = "الحاسبة والميزان",
+    tag = "main_tab_calculator",
+  ),
+  CURRENCY(
+    title = "الصيرفة والعملات",
+    shortTitle = "الصيرفة",
+    tag = "main_tab_currency",
+  ),
+}
+
+data class CurrencyConversionResult(
+  val isValid: Boolean = false,
+  val usdText: String = "—",
+  val iqdText: String = "—",
+  val perHundredUsdText: String = "—",
+)
 
 data class GradeSpec(
   val value: String,
@@ -265,8 +295,10 @@ data class ReverseBudgetResult(
 
 data class PersistedAppState(
   val activeMetal: MetalType = MetalType.GOLD,
+  val goldSubTab: MainSectionTab = MainSectionTab.EXCHANGE,
+  val silverSubTab: MainSectionTab = MainSectionTab.EXCHANGE,
   val autoSync: Boolean = true,
-  val pollSec: Int = 2,
+  val pollSec: Int = 1,
   val chartTimeframe: ChartTimeframe = ChartTimeframe.M15,
   val fxAuto: Boolean = true,
   val fxSource: FxSource = FxSource.MARKET,
@@ -276,7 +308,10 @@ data class PersistedAppState(
   val gold: MetalState = MetalState(gradeVal = MetalType.GOLD.defaultGrade),
   val silver: MetalState = MetalState(gradeVal = MetalType.SILVER.defaultGrade),
   val savedValuations: List<SavedValuationItem> = emptyList(),
-)
+) {
+  fun subTabFor(metal: MetalType): MainSectionTab =
+    if (metal == MetalType.GOLD) goldSubTab else silverSubTab
+}
 
 data class MetalQuote(
   val priceUsd: Double,
@@ -325,6 +360,11 @@ data class PieceBreakdownUi(
   val fineOzText: String? = null,
   val mithqalEqText: String? = null,
   val makingDetailText: String? = null,
+  val jewelerMarkupUsdText: String = "—",
+  val jewelerMarkupIqdText: String = "",
+  val jewelerMarkupPctText: String = "",
+  val roundTripDiffUsdText: String = "—",
+  val roundTripDiffIqdText: String = "",
   val gradeLabelShort: String = "",
   val weightSummaryShort: String = "",
   val invoiceSummary: String = "",

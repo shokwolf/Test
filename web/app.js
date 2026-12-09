@@ -63,8 +63,8 @@
       defaultGrade: "21",
       decimals: 2,
       thresh: 0.005,
-      bgHex: "#050E1E",
-      surfaceHex: "#0B1A34",
+      bgHex: "#040B1A",
+      surfaceHex: "#0B1B38",
       grades: [24, 22, 21, 18, 9].map((k) => {
         const pct = ((k / 24) * 100).toFixed(1);
         return {
@@ -94,13 +94,13 @@
       gradeCol: "النقاوة",
       pieceTitle: "قيمة قطعة / سبيكة فضة",
       gradeLabel: "درجة النقاوة",
-      pureLabel: "الفضة الخالصة (999):",
+      pureLabel: "الفضة الخالصة (صافي 100%):",
       stamp: "◆ AG 999.9 FINE SILVER",
       defaultGrade: "925",
       decimals: 3,
       thresh: 0.0005,
-      bgHex: "#040D1C",
-      surfaceHex: "#0A1B36",
+      bgHex: "#030A18",
+      surfaceHex: "#0A1B3A",
       grades: [
         { value: "999.9", label: "999.9", shortOpt: "نقاوة 999.9", optionLabel: "999.9 — سبائك فائقة النقاء", purity: 0.9999, hot: true },
         { value: "999", label: "999", shortOpt: "نقاوة 999", optionLabel: "999 — فضة خالصة (Fine)", purity: 0.999, hot: true },
@@ -142,19 +142,38 @@
 
   let appState = {
     activeMetal: "GOLD",
+    activeMainTab: "EXCHANGE",
+    goldSubTab: "EXCHANGE",
+    silverSubTab: "EXCHANGE",
     activeHubTab: "PIECE",
     autoSync: true,
-    pollSec: 2,
+    pollSec: 1,
     chartTimeframe: "M15",
     fxAuto: true,
     fxSource: "MARKET",
     lastSyncTime: "",
     fxInput: "1671",
     fxApiRate: "",
+    convAmount: "100",
+    convUsdToIqd: true,
     GOLD: defaultMetalState("GOLD"),
     SILVER: defaultMetalState("SILVER"),
     savedValuations: []
   };
+
+  function getActiveSubTab(metalKey = appState.activeMetal) {
+    const raw = metalKey === "SILVER" ? appState.silverSubTab : appState.goldSubTab;
+    return ["EXCHANGE", "CALCULATOR", "CURRENCY"].includes(raw) ? raw : "EXCHANGE";
+  }
+
+  function setActiveSubTab(subTab, metalKey = appState.activeMetal) {
+    const valid = ["EXCHANGE", "CALCULATOR", "CURRENCY"].includes(subTab) ? subTab : "EXCHANGE";
+    if (metalKey === "SILVER") appState.silverSubTab = valid;
+    else appState.goldSubTab = valid;
+    if (metalKey === appState.activeMetal) {
+      appState.activeMainTab = valid;
+    }
+  }
 
   let cachedSnapshot = {
     goldOzUsd: null,
@@ -175,11 +194,19 @@
   let isFetchingNow = false;
   let isFetchingOhlc = false;
   let isFullscreenChart = false;
+  let isTvWsActive = false;
+  let isBinanceWsActive = false;
   let lastGoldPrice = null;
   let lastSilverPrice = null;
+  let hasLiveGoldBaseline = false;
+  let hasLiveSilverBaseline = false;
   let lastFxFetchMs = 0;
   let lastBboFetchMs = 0;
   let lastOhlcFetchMs = 0;
+  let lastTvTickMs = 0;
+  let lastPrimaryGoldTvMs = 0;
+  let lastPrimarySilverTvMs = 0;
+  let lastDiskSaveMs = 0;
   let consecutiveQuoteFailures = 0;
   let lastTvKey = "";
   let lastFullscreenTvKey = "";
@@ -189,8 +216,11 @@
   let pollTimer = null;
   let toastTimer = null;
   let tvWaitTimer = null;
+  let rafTickId = 0;
+  let diskSaveTimer = null;
   const sourceCooldownUntil = Object.create(null);
   const ohlcCache = Object.create(null);
+  const tvQuoteState = Object.create(null);
 
   // --- Utilities ---
   function normalizeDigits(str) {
@@ -372,10 +402,11 @@
     }
   }
 
-  // --- Persistence ---
+  // --- Persistence (Immediate for User Actions + Debounced for Rapid WebSocket Bursts) ---
   function saveToStorage() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      lastDiskSaveMs = Date.now();
     } catch (_) {}
   }
 
@@ -383,6 +414,28 @@
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(cachedSnapshot));
     } catch (_) {}
+  }
+
+  function flushPendingPersist() {
+    clearTimeout(diskSaveTimer);
+    diskSaveTimer = null;
+    saveCacheStorage();
+    saveToStorage();
+  }
+
+  function scheduleDebouncedPersist() {
+    const now = Date.now();
+    if (now - lastDiskSaveMs >= 3500) {
+      flushPendingPersist();
+      return;
+    }
+    if (!diskSaveTimer) {
+      diskSaveTimer = setTimeout(() => {
+        diskSaveTimer = null;
+        saveCacheStorage();
+        saveToStorage();
+      }, 3500);
+    }
   }
 
   function loadFromStorage() {
@@ -394,7 +447,7 @@
           appState = {
             ...appState,
             ...parsed,
-            pollSec: [1, 2, 5].includes(Number(parsed.pollSec)) ? Number(parsed.pollSec) : 2,
+            pollSec: 1,
             chartTimeframe: migrateTimeframe(parsed.chartTimeframe),
             GOLD: { ...defaultMetalState("GOLD"), ...(parsed.GOLD || {}) },
             SILVER: { ...defaultMetalState("SILVER"), ...(parsed.SILVER || {}) },
@@ -406,6 +459,14 @@
           });
           if (!["PIECE", "BUDGET", "TABLE", "RATES"].includes(appState.activeHubTab)) {
             appState.activeHubTab = "PIECE";
+          }
+          const validTabs = new Set(["EXCHANGE", "CALCULATOR", "CURRENCY"]);
+          const legacyMain = validTabs.has(parsed.activeMainTab) ? parsed.activeMainTab : "EXCHANGE";
+          appState.goldSubTab = validTabs.has(parsed.goldSubTab) ? parsed.goldSubTab : legacyMain;
+          appState.silverSubTab = validTabs.has(parsed.silverSubTab) ? parsed.silverSubTab : legacyMain;
+          appState.activeMainTab = getActiveSubTab();
+          if (typeof appState.convUsdToIqd !== "boolean") {
+            appState.convUsdToIqd = true;
           }
         }
       }
@@ -445,7 +506,17 @@
     return Math.abs(price / last - 1) < 0.20;
   }
 
-  async function fetchJsonWithStatus(url, timeoutMs = 2600) {
+  function acceptGoldQuote(ms, price, force = false) {
+    if (!Number.isFinite(price) || price <= 0) return false;
+    return !hasLiveGoldBaseline || force || isPriceSane(ms, price);
+  }
+
+  function acceptSilverQuote(ms, price, force = false) {
+    if (!Number.isFinite(price) || price <= 0) return false;
+    return !hasLiveSilverBaseline || force || isPriceSane(ms, price);
+  }
+
+  async function fetchJsonWithStatus(url, timeoutMs = 1800) {
     const ctrl = new AbortController();
     const id = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
@@ -460,6 +531,327 @@
     }
   }
 
+  // --- Real-Time TradingView Socket.IO Stream + Secondary Binance PAXG BBO Stream ---
+  const TV_WS_ENDPOINTS = [
+    "wss://data.tradingview.com/socket.io/websocket?from=chart%2F",
+    "wss://prodata.tradingview.com/socket.io/websocket?from=chart%2F"
+  ];
+  const TV_WATCHED_SYMBOLS = ["OANDA:XAUUSD", "OANDA:XAGUSD", "TVC:GOLD", "TVC:SILVER", "FX_IDC:USDIQD"];
+
+  function tvEncodePacket(payload) {
+    return `~m~${payload.length}~m~${payload}`;
+  }
+
+  function tvEncodeCommand(method, params) {
+    return tvEncodePacket(JSON.stringify({ m: method, p: params }));
+  }
+
+  function tvDecodeFrames(raw) {
+    if (!raw || typeof raw !== "string") return [];
+    const frames = [];
+    let cursor = 0;
+    const total = raw.length;
+    while (cursor < total) {
+      const hdrStart = raw.indexOf("~m~", cursor);
+      if (hdrStart === -1) break;
+      const lenStart = hdrStart + 3;
+      const hdrEnd = raw.indexOf("~m~", lenStart);
+      if (hdrEnd === -1) break;
+      const len = parseInt(raw.slice(lenStart, hdrEnd), 10);
+      if (!Number.isFinite(len) || len < 0) {
+        cursor = hdrEnd + 3;
+        continue;
+      }
+      const pStart = hdrEnd + 3;
+      const pEnd = Math.min(pStart + len, total);
+      if (pEnd > pStart) frames.push(raw.slice(pStart, pEnd));
+      cursor = pEnd;
+    }
+    return frames;
+  }
+
+  function tvMergeQuoteFields(symbol, vObj) {
+    if (!vObj || typeof vObj !== "object") return null;
+    const prev = tvQuoteState[symbol] || {};
+    const numPos = (val) => (typeof val === "number" && Number.isFinite(val) && val > 0 ? val : null);
+    const updated = {
+      lp: numPos(vObj.lp) ?? prev.lp ?? null,
+      bid: numPos(vObj.bid) ?? prev.bid ?? null,
+      ask: numPos(vObj.ask) ?? prev.ask ?? null,
+      open: numPos(vObj.open_price) ?? prev.open ?? null,
+      high: numPos(vObj.high_price) ?? prev.high ?? null,
+      low: numPos(vObj.low_price) ?? prev.low ?? null
+    };
+    tvQuoteState[symbol] = updated;
+    const mid = updated.bid && updated.ask ? (updated.bid + updated.ask) / 2 : null;
+    const price = updated.lp ?? mid;
+    if (!price) return null;
+    if (symbol === "OANDA:XAUUSD" || symbol === "TVC:GOLD") {
+      if (price < 300 || price > 30000) return null;
+      return { metalKey: "GOLD", isFx: false, priceUsd: price, ...updated, isPrimary: symbol === "OANDA:XAUUSD", symbol };
+    }
+    if (symbol === "OANDA:XAGUSD" || symbol === "TVC:SILVER") {
+      if (price < 3 || price > 1500) return null;
+      return { metalKey: "SILVER", isFx: false, priceUsd: price, ...updated, isPrimary: symbol === "OANDA:XAGUSD", symbol };
+    }
+    if (symbol === "FX_IDC:USDIQD") {
+      if (price < 100 || price > 20000) return null;
+      return { metalKey: null, isFx: true, priceUsd: price, symbol };
+    }
+    return null;
+  }
+
+  function scheduleTickRender() {
+    if (rafTickId) return;
+    rafTickId = requestAnimationFrame(() => {
+      rafTickId = 0;
+      const mainTab = getActiveSubTab();
+      renderSyncBanner();
+      renderInputsAndFx();
+      if (mainTab === "EXCHANGE") {
+        renderPopularKarats();
+        renderTradingViewAndOhlc();
+      } else if (mainTab === "CALCULATOR") {
+        renderGramTableAndPiece();
+      } else if (mainTab === "CURRENCY") {
+        renderCurrencyTab();
+      }
+    });
+  }
+
+  function applyStreamingTick(tick) {
+    const now = Date.now();
+    const syncFmt = formatBaghdadTimestamp(now);
+    let touched = false;
+
+    if (tick.metalKey === "GOLD") {
+      if (!tick.isPrimary && now - lastPrimaryGoldTvMs < 4000) return;
+      if (tick.isPrimary) lastPrimaryGoldTvMs = now;
+      if (!acceptGoldQuote(appState.GOLD, tick.priceUsd)) return;
+      hasLiveGoldBaseline = true;
+      appState.GOLD = recordLiveQuote(appState.GOLD, tick.priceUsd, tick.bid ?? null, tick.ask ?? null);
+      if (tick.open && tick.high && tick.low) {
+        const tfKey = migrateTimeframe(appState.chartTimeframe);
+        if (tfKey === "D1" && (ohlcState.GOLD.tfKey !== "D1" || !ohlcState.GOLD.bar)) {
+          ohlcState.GOLD = {
+            bar: { openUsd: tick.open, highUsd: Math.max(tick.high, tick.priceUsd), lowUsd: Math.min(tick.low, tick.priceUsd), closeUsd: tick.priceUsd, timestampMs: now },
+            source: `TradingView ${tick.symbol}`,
+            tfKey: "D1"
+          };
+        }
+      }
+      updateOhlcSessionExtremes("GOLD", tick.priceUsd);
+      if (appState.autoSync) {
+        pulseTicker("navGoldPrice", lastGoldPrice, tick.priceUsd);
+        if (appState.activeMetal === "GOLD") pulseTicker("tvLiveSpotUsd", lastGoldPrice, tick.priceUsd);
+        lastGoldPrice = tick.priceUsd;
+        appState.GOLD.ozInput = tick.priceUsd.toFixed(2);
+      }
+      cachedSnapshot.goldOzUsd = tick.priceUsd;
+      cachedSnapshot.goldSource = `TradingView ${tick.symbol}`;
+      touched = true;
+    } else if (tick.metalKey === "SILVER") {
+      if (!tick.isPrimary && now - lastPrimarySilverTvMs < 4000) return;
+      if (tick.isPrimary) lastPrimarySilverTvMs = now;
+      if (!acceptSilverQuote(appState.SILVER, tick.priceUsd)) return;
+      hasLiveSilverBaseline = true;
+      appState.SILVER = recordLiveQuote(appState.SILVER, tick.priceUsd, tick.bid ?? null, tick.ask ?? null);
+      if (tick.open && tick.high && tick.low) {
+        const tfKey = migrateTimeframe(appState.chartTimeframe);
+        if (tfKey === "D1" && (ohlcState.SILVER.tfKey !== "D1" || !ohlcState.SILVER.bar)) {
+          ohlcState.SILVER = {
+            bar: { openUsd: tick.open, highUsd: Math.max(tick.high, tick.priceUsd), lowUsd: Math.min(tick.low, tick.priceUsd), closeUsd: tick.priceUsd, timestampMs: now },
+            source: `TradingView ${tick.symbol}`,
+            tfKey: "D1"
+          };
+        }
+      }
+      updateOhlcSessionExtremes("SILVER", tick.priceUsd);
+      if (appState.autoSync) {
+        pulseTicker("navSilverPrice", lastSilverPrice, tick.priceUsd);
+        if (appState.activeMetal === "SILVER") pulseTicker("tvLiveSpotUsd", lastSilverPrice, tick.priceUsd);
+        lastSilverPrice = tick.priceUsd;
+        appState.SILVER.ozInput = tick.priceUsd.toFixed(silverOzDecimals(tick.priceUsd));
+      }
+      cachedSnapshot.silverOzUsd = tick.priceUsd;
+      cachedSnapshot.silverSource = `TradingView ${tick.symbol}`;
+      touched = true;
+    } else if (tick.isFx) {
+      const fxStr = formatCleanDecimal(tick.priceUsd, 2);
+      appState.fxApiRate = fxStr;
+      if (appState.fxAuto && appState.fxSource === "FX_API") {
+        appState.fxInput = fxStr;
+      }
+      cachedSnapshot.usdToIqdApi = tick.priceUsd;
+      touched = true;
+    }
+
+    if (touched) {
+      consecutiveQuoteFailures = 0;
+      cachedSnapshot.fetchedAtMillis = now;
+      cachedSnapshot.fetchedAtFormatted = syncFmt;
+      appState.lastSyncTime = syncFmt;
+      scheduleDebouncedPersist();
+      scheduleTickRender();
+    }
+  }
+
+  let tvWs = null;
+  let tvWsReconnectTimer = null;
+  let tvWsBackoffMs = 750;
+  let tvWsEndpointIdx = 0;
+  let tvWsCooldownUntil = 0;
+
+  let binWs = null;
+  let binWsReconnectTimer = null;
+  let binWsBackoffMs = 1500;
+
+  function stopRealtimeStreams() {
+    clearTimeout(tvWsReconnectTimer);
+    tvWsReconnectTimer = null;
+    clearTimeout(binWsReconnectTimer);
+    binWsReconnectTimer = null;
+    isTvWsActive = false;
+    isBinanceWsActive = false;
+    if (tvWs) {
+      try { tvWs.close(1000, "stop"); } catch (_) {}
+      tvWs = null;
+    }
+    if (binWs) {
+      try { binWs.close(1000, "stop"); } catch (_) {}
+      binWs = null;
+    }
+  }
+
+  function connectBinanceGoldWs() {
+    if (!navigator.onLine || typeof WebSocket === "undefined") return;
+    if (binWs && (binWs.readyState === WebSocket.OPEN || binWs.readyState === WebSocket.CONNECTING)) return;
+    try {
+      const ws = new WebSocket("wss://stream.binance.com:9443/ws/paxgusdt@bookTicker");
+      binWs = ws;
+      ws.onopen = () => {
+        isBinanceWsActive = true;
+        binWsBackoffMs = 1500;
+        scheduleTickRender();
+      };
+      ws.onmessage = (evt) => {
+        if (!evt?.data) return;
+        try {
+          const obj = JSON.parse(evt.data);
+          const bid = Number(obj.b);
+          const ask = Number(obj.a);
+          const mid = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0 ? (bid + ask) / 2 : NaN;
+          if (!Number.isFinite(mid) || mid < 300 || mid > 30000) return;
+          // Only feed Gold if primary TradingView WS hasn't ticked in the last 3.5s
+          if (!isTvWsActive || Date.now() - lastTvTickMs > 3500) {
+            applyStreamingTick({
+              metalKey: "GOLD",
+              isFx: false,
+              priceUsd: mid,
+              bid,
+              ask,
+              isPrimary: false,
+              symbol: "Binance PAXGUSDT"
+            });
+          } else {
+            // Update live BBO bid/ask passively
+            appState.GOLD.marketBidUsd = bid;
+            appState.GOLD.marketAskUsd = ask;
+          }
+        } catch (_) {}
+      };
+      ws.onerror = () => {};
+      ws.onclose = () => {
+        if (binWs === ws) binWs = null;
+        isBinanceWsActive = false;
+        if (!navigator.onLine) return;
+        clearTimeout(binWsReconnectTimer);
+        binWsReconnectTimer = setTimeout(connectBinanceGoldWs, binWsBackoffMs);
+        binWsBackoffMs = Math.min(binWsBackoffMs * 2, 15000);
+      };
+    } catch (_) {}
+  }
+
+  function connectTradingViewWs() {
+    if (!navigator.onLine || typeof WebSocket === "undefined") return;
+    if (Date.now() < tvWsCooldownUntil) return;
+    if (tvWs && (tvWs.readyState === WebSocket.OPEN || tvWs.readyState === WebSocket.CONNECTING)) return;
+
+    const url = TV_WS_ENDPOINTS[tvWsEndpointIdx % TV_WS_ENDPOINTS.length];
+    let gotAnyQuoteData = false;
+    try {
+      const ws = new WebSocket(url);
+      tvWs = ws;
+      const quoteSid = "qs_" + Math.random().toString(36).slice(2, 10);
+
+      ws.onopen = () => {
+        tvWsBackoffMs = 750;
+        try {
+          ws.send(tvEncodeCommand("set_auth_token", ["unauthorized_user_token"]));
+          ws.send(tvEncodeCommand("quote_create_session", [quoteSid]));
+          ws.send(tvEncodeCommand("quote_set_fields", [
+            quoteSid, "lp", "bid", "ask", "open_price", "high_price", "low_price", "prev_close_price", "chp"
+          ]));
+          ws.send(tvEncodeCommand("quote_add_symbols", [quoteSid, ...TV_WATCHED_SYMBOLS]));
+        } catch (_) {}
+      };
+
+      ws.onmessage = (evt) => {
+        if (!evt?.data || typeof evt.data !== "string") return;
+        const frames = tvDecodeFrames(evt.data);
+        for (const frame of frames) {
+          if (frame.startsWith("~h~")) {
+            try { ws.send(tvEncodePacket(frame)); } catch (_) {}
+            continue;
+          }
+          if (!frame.startsWith("{")) continue;
+          try {
+            const obj = JSON.parse(frame);
+            if (obj.m === "qsd" && Array.isArray(obj.p) && obj.p.length >= 2) {
+              const payload = obj.p[1];
+              if (payload && payload.s === "ok" && typeof payload.n === "string" && payload.v) {
+                const tick = tvMergeQuoteFields(payload.n, payload.v);
+                if (tick) {
+                  gotAnyQuoteData = true;
+                  isTvWsActive = true;
+                  lastTvTickMs = Date.now();
+                  applyStreamingTick(tick);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      };
+
+      ws.onerror = () => {};
+
+      ws.onclose = () => {
+        if (tvWs === ws) tvWs = null;
+        isTvWsActive = false;
+        scheduleTickRender();
+        if (!navigator.onLine) return;
+        if (!gotAnyQuoteData) {
+          tvWsEndpointIdx++;
+          if (tvWsEndpointIdx >= TV_WS_ENDPOINTS.length * 2) {
+            // Browser cross-origin Origin rejected by TV WS -> pause WS retries cleanly for 45s & rely on Binance WS + HTTP
+            tvWsCooldownUntil = Date.now() + 45000;
+            tvWsEndpointIdx = 0;
+            return;
+          }
+        }
+        clearTimeout(tvWsReconnectTimer);
+        tvWsReconnectTimer = setTimeout(connectTradingViewWs, tvWsBackoffMs);
+        tvWsBackoffMs = Math.min(tvWsBackoffMs * 2, 10000);
+      };
+    } catch (_) {}
+  }
+
+  function startRealtimeStreams() {
+    if (!navigator.onLine) return;
+    connectTradingViewWs();
+    connectBinanceGoldWs();
+  }
+
   async function fetchMetalQuote(symbol, includeBbo = false) {
     const [minP, maxP] = symbol === "XAU" ? [300, 30000] : [3, 1500];
     const ok = (p) => Number.isFinite(p) && p >= minP && p <= maxP;
@@ -467,20 +859,20 @@
 
     const goldApiKey = `gold-api:${symbol}`;
     const pGoldApi = !isSourceCoolingDown(goldApiKey, now)
-      ? fetchJsonWithStatus(`https://api.gold-api.com/price/${symbol}`, 2200).then((r) => {
+      ? fetchJsonWithStatus(`https://api.gold-api.com/price/${symbol}`, 1700).then((r) => {
           const p = Number(r.data?.price);
           if (r.ok && ok(p)) {
             clearSourceFailed(goldApiKey);
             return { priceUsd: p, bidUsd: null, askUsd: null, source: "gold-api" };
           }
-          markSourceFailed(goldApiKey, r.status === 429 ? 45000 : 18000);
+          markSourceFailed(goldApiKey, r.status === 429 ? 15000 : 4000);
           return null;
         })
       : Promise.resolve(null);
 
     const binanceBboKey = "binance:PAXGUSDT";
     const pBinanceBbo = symbol === "XAU" && !isSourceCoolingDown(binanceBboKey, now) && (includeBbo || isSourceCoolingDown(goldApiKey, now))
-      ? fetchJsonWithStatus("https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT", 2200).then((r) => {
+      ? fetchJsonWithStatus("https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT", 1700).then((r) => {
           if (r.ok && r.data) {
             const b = Number(r.data.bidPrice);
             const a = Number(r.data.askPrice);
@@ -490,7 +882,7 @@
               return { priceUsd: mid, bidUsd: b, askUsd: a, source: "binance:PAXG" };
             }
           }
-          markSourceFailed(binanceBboKey, r.status === 451 ? 300000 : 45000);
+          markSourceFailed(binanceBboKey, r.status === 451 ? 300000 : 12000);
           return null;
         })
       : Promise.resolve(null);
@@ -509,44 +901,44 @@
     if (symbol === "XAU") {
       const cbKey = "coinbase:PAXG";
       if (!isSourceCoolingDown(cbKey, now)) {
-        const rCb = await fetchJsonWithStatus("https://api.coinbase.com/v2/prices/PAXG-USD/spot", 2500);
+        const rCb = await fetchJsonWithStatus("https://api.coinbase.com/v2/prices/PAXG-USD/spot", 1800);
         const pCb = Number(rCb.data?.data?.amount);
         if (rCb.ok && ok(pCb)) {
           clearSourceFailed(cbKey);
           return { priceUsd: pCb, bidUsd: null, askUsd: null, source: "coinbase:PAXG" };
         }
-        markSourceFailed(cbKey, 30000);
+        markSourceFailed(cbKey, 15000);
       }
       const jsdKey = "jsdelivr:xau";
       if (!isSourceCoolingDown(jsdKey, now)) {
-        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json", 2800);
+        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json", 2200);
         const usdPerXau = Number(rJ.data?.xau?.usd);
         if (rJ.ok && ok(usdPerXau)) {
           clearSourceFailed(jsdKey);
           return { priceUsd: usdPerXau, bidUsd: null, askUsd: null, source: "fx-cdn:XAU" };
         }
-        markSourceFailed(jsdKey, 60000);
+        markSourceFailed(jsdKey, 30000);
       }
     } else {
       const cgKey = "coingecko:KAG";
       if (!isSourceCoolingDown(cgKey, now)) {
-        const rCg = await fetchJsonWithStatus("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 2800);
+        const rCg = await fetchJsonWithStatus("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd", 2200);
         const pCg = Number(rCg.data?.["kinesis-silver"]?.usd);
         if (rCg.ok && ok(pCg)) {
           clearSourceFailed(cgKey);
           return { priceUsd: pCg, bidUsd: null, askUsd: null, source: "coingecko:KAG" };
         }
-        markSourceFailed(cgKey, rCg.status === 429 ? 60000 : 35000);
+        markSourceFailed(cgKey, rCg.status === 429 ? 45000 : 18000);
       }
       const jsdKey = "jsdelivr:xag";
       if (!isSourceCoolingDown(jsdKey, now)) {
-        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json", 2800);
+        const rJ = await fetchJsonWithStatus("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json", 2200);
         const usdPerXag = Number(rJ.data?.xag?.usd);
         if (rJ.ok && ok(usdPerXag)) {
           clearSourceFailed(jsdKey);
           return { priceUsd: usdPerXag, bidUsd: null, askUsd: null, source: "fx-cdn:XAG" };
         }
-        markSourceFailed(jsdKey, 60000);
+        markSourceFailed(jsdKey, 30000);
       }
     }
 
@@ -589,28 +981,29 @@
     };
   }
 
-  async function fetchOhlcForActive(force = false) {
+  async function fetchOhlcForMetal(metalKey, force = false) {
     if (!navigator.onLine) return;
 
-    const metalKey = appState.activeMetal;
     const tfKey = migrateTimeframe(appState.chartTimeframe);
     const tf = TIMEFRAMES[tfKey] || TIMEFRAMES.M15;
     const cacheKey = `${metalKey}|${tfKey}`;
     const now = Date.now();
-    const minCacheMs = ["M1", "M5", "M15"].includes(tfKey) ? 18000 : 45000;
+    const minCacheMs = ["M1", "M5", "M15"].includes(tfKey) ? 6000 : 20000;
     const cachedOhlc = ohlcCache[cacheKey];
 
     if (!force && cachedOhlc && (now - cachedOhlc.fetchedAtMs) < minCacheMs) {
       ohlcState[metalKey] = { bar: cachedOhlc.bar, source: cachedOhlc.source, tfKey };
-      renderTradingViewAndOhlc();
+      if (metalKey === appState.activeMetal) renderTradingViewAndOhlc();
       return;
     }
-    if (isFetchingOhlc && !force) return;
 
     const [minP, maxP] = metalKey === "GOLD" ? [300, 30000] : [3, 1500];
-    isFetchingOhlc = true;
-    lastOhlcFetchMs = now;
-    renderTradingViewAndOhlc();
+    const isActive = metalKey === appState.activeMetal;
+    if (isActive) {
+      isFetchingOhlc = true;
+      lastOhlcFetchMs = now;
+      renderTradingViewAndOhlc();
+    }
 
     try {
       let bar = null;
@@ -715,18 +1108,62 @@
     } catch (_) {
       // Keep any previously loaded bar safely intact
     } finally {
-      isFetchingOhlc = false;
-      renderTradingViewAndOhlc();
+      if (metalKey === appState.activeMetal) {
+        isFetchingOhlc = false;
+        renderTradingViewAndOhlc();
+      }
     }
+  }
+
+  async function fetchOhlcForActive(force = false) {
+    if (!navigator.onLine) return;
+    if (isFetchingOhlc && !force) return;
+    const active = appState.activeMetal;
+    const other = active === "GOLD" ? "SILVER" : "GOLD";
+    await Promise.all([
+      fetchOhlcForMetal(active, force),
+      fetchOhlcForMetal(other, false)
+    ]);
   }
 
   function recordLiveQuote(ms, price, bidUsd = null, askUsd = null) {
     if (!Number.isFinite(price) || price <= 0) return ms;
+    const validIncomingBid = Number.isFinite(bidUsd) && bidUsd > 0 ? bidUsd : null;
+    const validIncomingAsk = Number.isFinite(askUsd) && askUsd > 0 ? askUsd : null;
+    let resolvedBid = validIncomingBid ?? (Number.isFinite(ms.marketBidUsd) && ms.marketBidUsd > 0 ? ms.marketBidUsd : null);
+    let resolvedAsk = validIncomingAsk ?? (Number.isFinite(ms.marketAskUsd) && ms.marketAskUsd > 0 ? ms.marketAskUsd : null);
+
+    if (
+      validIncomingBid === null &&
+      validIncomingAsk === null &&
+      resolvedBid !== null &&
+      resolvedAsk !== null &&
+      (price < resolvedBid || price > resolvedAsk)
+    ) {
+      const prevHalf = Math.min(Math.max((resolvedAsk - resolvedBid) / 2, 0), price * 0.02);
+      resolvedBid = prevHalf > 0 ? Math.max(0, price - prevHalf) : null;
+      resolvedAsk = prevHalf > 0 ? price + prevHalf : null;
+    }
+
+    let clampedBid = null;
+    let clampedAsk = null;
+    if (resolvedBid !== null || resolvedAsk !== null) {
+      let lo = resolvedBid !== null ? Math.min(resolvedBid, price) : price;
+      let hi = resolvedAsk !== null ? Math.max(resolvedAsk, price) : price;
+      if (lo > hi) {
+        const tmp = lo;
+        lo = hi;
+        hi = tmp;
+      }
+      clampedBid = lo;
+      clampedAsk = hi;
+    }
+
     return {
       ...ms,
       lastSeenOz: price,
-      marketBidUsd: Number.isFinite(bidUsd) && bidUsd > 0 ? bidUsd : ms.marketBidUsd,
-      marketAskUsd: Number.isFinite(askUsd) && askUsd > 0 ? askUsd : ms.marketAskUsd
+      marketBidUsd: clampedBid,
+      marketAskUsd: clampedAsk
     };
   }
 
@@ -753,31 +1190,39 @@
       return;
     }
 
+    const now = Date.now();
+    const tvFresh = isTvWsActive && (now - lastTvTickMs < 4000);
+    const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 25000);
+    if (!force && tvFresh && !shouldFx) {
+      return;
+    }
+
     isFetchingNow = true;
     isOnline = true;
     renderSyncBanner();
 
     try {
-      const now = Date.now();
-      const shouldFx = needFx && (force || !appState.fxApiRate || now - lastFxFetchMs >= 25000);
-      const includeBbo = force || !appState.GOLD.marketBidUsd || (now - lastBboFetchMs >= 10000);
+      const includeBbo = force || !appState.GOLD.marketBidUsd || !appState.SILVER.marketBidUsd || (now - lastBboFetchMs >= 8000);
       if (includeBbo) lastBboFetchMs = now;
 
+      const fetchMetalsNow = force || !tvFresh;
       const [qGold, qSilver, fxVal] = await Promise.all([
-        fetchMetalQuote("XAU", includeBbo),
-        fetchMetalQuote("XAG", false),
+        fetchMetalsNow && (!isBinanceWsActive || force) ? fetchMetalQuote("XAU", includeBbo) : Promise.resolve(null),
+        fetchMetalsNow ? fetchMetalQuote("XAG", includeBbo) : Promise.resolve(null),
         shouldFx ? fetchUsdToIqdRate() : Promise.resolve(null)
       ]);
 
       let anyUpdated = false;
       const syncFmt = formatBaghdadTimestamp(now);
 
-      if (qGold && isPriceSane(appState.GOLD, qGold.priceUsd)) {
+      if (qGold && acceptGoldQuote(appState.GOLD, qGold.priceUsd, force)) {
         anyUpdated = true;
+        hasLiveGoldBaseline = true;
         appState.GOLD = recordLiveQuote(appState.GOLD, qGold.priceUsd, qGold.bidUsd ?? null, qGold.askUsd ?? null);
         updateOhlcSessionExtremes("GOLD", qGold.priceUsd);
         if (appState.autoSync) {
-          pulseTicker("tickerXau", lastGoldPrice, qGold.priceUsd);
+          pulseTicker("navGoldPrice", lastGoldPrice, qGold.priceUsd);
+          if (appState.activeMetal === "GOLD") pulseTicker("tvLiveSpotUsd", lastGoldPrice, qGold.priceUsd);
           lastGoldPrice = qGold.priceUsd;
           appState.GOLD.ozInput = qGold.priceUsd.toFixed(2);
         }
@@ -785,12 +1230,14 @@
         cachedSnapshot.goldSource = qGold.source;
       }
 
-      if (qSilver && isPriceSane(appState.SILVER, qSilver.priceUsd)) {
+      if (qSilver && acceptSilverQuote(appState.SILVER, qSilver.priceUsd, force)) {
         anyUpdated = true;
+        hasLiveSilverBaseline = true;
         appState.SILVER = recordLiveQuote(appState.SILVER, qSilver.priceUsd, qSilver.bidUsd ?? null, qSilver.askUsd ?? null);
         updateOhlcSessionExtremes("SILVER", qSilver.priceUsd);
         if (appState.autoSync) {
-          pulseTicker("tickerXag", lastSilverPrice, qSilver.priceUsd);
+          pulseTicker("navSilverPrice", lastSilverPrice, qSilver.priceUsd);
+          if (appState.activeMetal === "SILVER") pulseTicker("tvLiveSpotUsd", lastSilverPrice, qSilver.priceUsd);
           lastSilverPrice = qSilver.priceUsd;
           appState.SILVER.ozInput = qSilver.priceUsd.toFixed(silverOzDecimals(qSilver.priceUsd));
         }
@@ -816,7 +1263,7 @@
         appState.lastSyncTime = syncFmt;
         saveCacheStorage();
         saveToStorage();
-      } else {
+      } else if (fetchMetalsNow && !isBinanceWsActive) {
         consecutiveQuoteFailures++;
       }
     } catch (_) {
@@ -933,6 +1380,10 @@
 
     document.getElementById("tvTitle").textContent = `شارت ${cfg.arabicName} المباشر — TradingView`;
     document.getElementById("tvSymbolBadge").textContent = cfg.tvSymbol;
+    const tvExtLink = document.getElementById("tvExternalLink");
+    if (tvExtLink) {
+      tvExtLink.href = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(cfg.tvSymbol)}`;
+    }
 
     const mb = document.getElementById("marketOpenBadge");
     mb.textContent = sess.badgeText;
@@ -1007,9 +1458,14 @@
 
     if (isOnline) {
       const key = `${cfg.tvSymbol}|${tf.tvInterval}|${cfg.bgHex}`;
-      if (key !== lastTvKey) {
-        if (mountTradingView("tv_chart_container", cfg.tvSymbol, tf.tvInterval, cfg.bgHex, cfg.surfaceHex)) {
-          lastTvKey = key;
+      if (getActiveSubTab() === "EXCHANGE") {
+        const tvBox = document.getElementById("tv_chart_container");
+        const hasChild = Boolean(tvBox && tvBox.firstElementChild);
+        const isVisible = Boolean(tvBox && tvBox.offsetWidth > 0);
+        if (isVisible && (key !== lastTvKey || !hasChild)) {
+          if (mountTradingView("tv_chart_container", cfg.tvSymbol, tf.tvInterval, cfg.bgHex, cfg.surfaceHex)) {
+            lastTvKey = key;
+          }
         }
       }
       if (isFullscreenChart) {
@@ -1093,6 +1549,12 @@
     const bidUsd = metalUsd !== null && spUsd !== null ? Math.max(0, metalUsd - spUsd) : null;
     const bidIqd = bidUsd !== null && fx ? bidUsd * fx : null;
 
+    const jewelerMarkupUsd = (mkUsd || 0) + (spUsd || 0);
+    const jewelerMarkupIqd = fx && metalUsd !== null ? jewelerMarkupUsd * fx : null;
+    const jewelerMarkupPct = metalUsd && metalUsd > 0 && jewelerMarkupUsd > 0 ? (jewelerMarkupUsd / metalUsd) * 100 : null;
+    const roundTripDiffUsd = hasSpread && totUsd !== null && bidUsd !== null ? Math.max(0, totUsd - bidUsd) : null;
+    const roundTripDiffIqd = roundTripDiffUsd !== null && fx ? roundTripDiffUsd * fx : null;
+
     const pureGrams = grams ? grams * grade.purity : null;
     const fineOz = pureGrams ? pureGrams / TROY_OUNCE_GRAMS : null;
     const mithqals = grams ? grams / 5 : null;
@@ -1111,8 +1573,8 @@
     if (metalUsd !== null && totUsd !== null && rawW !== null && grams !== null) {
       const gradeTxt = metalKey === "GOLD" ? `عيار ${grade.label}` : `نقاوة ${grade.label}`;
       const wtTxt = ms.weightUnit === "GRAM"
-        ? `${formatNumber(rawW, 2)} غ`
-        : `${formatNumber(rawW, 2)} ${unitInfo.short} (${formatNumber(grams, 2)} غ)`;
+        ? `${formatCleanDecimal(rawW, 4)} غ`
+        : `${formatCleanDecimal(rawW, 4)} ${unitInfo.short} (${formatCleanDecimal(grams, 3)} غ)`;
       const lines = [
         `تسعيرة ${cfg.arabicName} (${gradeTxt} | الوزن ${wtTxt})`,
         `• سعر المعدن الخام: $${formatNumber(metalUsd, 2)}${metalIqd !== null ? ` (${formatNumber(metalIqd, 0)} د.ع)` : ""}`
@@ -1157,6 +1619,11 @@
       spUsd,
       spIqd,
       spMissingFx,
+      jewelerMarkupUsd,
+      jewelerMarkupIqd,
+      jewelerMarkupPct,
+      roundTripDiffUsd,
+      roundTripDiffIqd,
       anyMissingFx: mkMissingFx || spMissingFx,
       summary
     };
@@ -1174,15 +1641,12 @@
     dot.className = "status-dot " + (isUnreachable ? "offline" : appState.autoSync ? (appState.lastSyncTime ? "online" : "loading") : "offline");
     badge.textContent = isOnline ? (consecutiveQuoteFailures >= 3 ? "تعذر الوصول" : "متصل") : "غير متصل";
     badge.classList.toggle("offline", isUnreachable);
-    spin.classList.toggle("spinning", isFetchingNow);
+    spin.classList.toggle("spinning", isFetchingNow || isFetchingOhlc);
 
     autoBtn.textContent = appState.autoSync ? "تلقائي: مفعّل" : "تلقائي: متوقف";
     autoBtn.classList.toggle("active", appState.autoSync);
 
-    document.querySelectorAll(".poll-btn").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.poll) === appState.pollSec);
-    });
-
+    const streamActive = isOnline && appState.autoSync && (isTvWsActive || isBinanceWsActive);
     const sess = getMarketSessionInfo();
     if (!isOnline) {
       msg.textContent = cachedSnapshot.fetchedAtFormatted
@@ -1190,22 +1654,30 @@
         : "وضع بدون إنترنت — أدخل السعر يدوياً أو اتصل بالشبكة";
     } else if (!appState.autoSync) {
       msg.textContent = "التحديث التلقائي متوقف (وضع يدوي / أوفلاين)";
-    } else if (consecutiveQuoteFailures >= 3) {
+    } else if (consecutiveQuoteFailures >= 3 && !streamActive) {
       msg.textContent = cachedSnapshot.fetchedAtFormatted
         ? `تعذر الوصول للبورصة — عرض آخر أسعار مخزّنة (${cachedSnapshot.fetchedAtFormatted})`
         : "تعذر الاتصال بالبورصة — يرجى المحاولة أو الإدخال يدوياً";
+    } else if (isTvWsActive && sess.isOpen) {
+      msg.textContent = "بث TradingView لحظي مباشر ⚡";
+    } else if (isBinanceWsActive && sess.isOpen) {
+      msg.textContent = "متصل — بث فوري مباشر";
     } else if (!appState.lastSyncTime) {
-      msg.textContent = "جارٍ جلب أسعار البورصة...";
+      msg.textContent = "جارٍ الاتصال ببورصة TradingView...";
     } else if (sess.isOpen) {
-      msg.textContent = `متصل — تحديث فوري كل ${appState.pollSec} ${appState.pollSec === 1 ? "ثانية" : "ثوانٍ"}`;
+      msg.textContent = "متصل — تحديث فوري تلقائي";
     } else {
       msg.textContent = "متصل (السوق مغلق — أسعار الإغلاق)";
     }
 
     const goldOz = parsePositive(appState.GOLD.ozInput);
     const silverOz = parsePositive(appState.SILVER.ozInput);
-    document.getElementById("tickerXau").textContent = `XAU: ${goldOz ? "$" + formatNumber(goldOz, 2) : "—"}`;
-    document.getElementById("tickerXag").textContent = `XAG: ${silverOz ? "$" + formatNumber(silverOz, silverOzDecimals(silverOz)) : "—"}`;
+    const goldBadgeTxt = goldOz ? "$" + formatNumber(goldOz, 2) : "—";
+    const silverBadgeTxt = silverOz ? "$" + formatNumber(silverOz, silverOzDecimals(silverOz)) : "—";
+    const navGoldEl = document.getElementById("navGoldPrice");
+    if (navGoldEl) navGoldEl.textContent = goldBadgeTxt;
+    const navSilverEl = document.getElementById("navSilverPrice");
+    if (navSilverEl) navSilverEl.textContent = silverBadgeTxt;
 
     const ageTxt = formatRelativeAge(cachedSnapshot.fetchedAtMillis);
     document.getElementById("lastSyncFooter").textContent = cachedSnapshot.fetchedAtFormatted && ageTxt
@@ -1242,6 +1714,7 @@
     ozBadge.classList.toggle("warning", !isOnline && Boolean(ms.ozInput));
 
     const ozEl = document.getElementById("ozInput");
+    ozEl.placeholder = metalKey === "SILVER" ? "0.000" : "0.00";
     if (document.activeElement !== ozEl) ozEl.value = ms.ozInput;
     document.getElementById("ozIqdFooter").textContent = oz && fx ? `${formatNumber(oz * fx, 0)} د.ع` : "أدخل سعر الصرف للعرض بالدينار";
 
@@ -1256,8 +1729,12 @@
         userSpreadOzUsd = ms.spreadScope === "PER_GRAM" ? rawUsd * TROY_OUNCE_GRAMS : rawUsd;
       }
     }
-    const ozAskUsd = oz && userSpreadOzUsd > 0 ? oz + userSpreadOzUsd : (ms.marketAskUsd || null);
-    const ozBidUsd = oz && userSpreadOzUsd > 0 ? Math.max(0, oz - userSpreadOzUsd) : (ms.marketBidUsd || null);
+    const ozAskUsd = oz && userSpreadOzUsd > 0
+      ? oz + userSpreadOzUsd
+      : (ms.marketAskUsd != null && oz ? Math.max(ms.marketAskUsd, oz) : (ms.marketAskUsd || null));
+    const ozBidUsd = oz && userSpreadOzUsd > 0
+      ? Math.max(0, oz - userSpreadOzUsd)
+      : (ms.marketBidUsd != null && oz ? Math.max(0, Math.min(ms.marketBidUsd, oz)) : (ms.marketBidUsd || null));
     const ozDec = metalKey === "SILVER" ? 3 : 2;
     const stripEl = document.getElementById("ingotBidAskStrip");
     const showStrip = Boolean(oz && (ozAskUsd || ozBidUsd));
@@ -1386,7 +1863,7 @@
           bUsd = usdPerG * 5;
           bIqd = iqdPerG ? iqdPerG * 5 : null;
         } else if (metalKey === "GOLD" && grade.value === "24") {
-          bLabel = "أونصة (31.1 غ):";
+          bLabel = "أونصة (31.103 غ):";
           bUsd = curOz;
           bIqd = curOz && fx ? curOz * fx : null;
         } else if (metalKey === "SILVER" && grade.value === "999") {
@@ -1415,10 +1892,11 @@
 
       card.addEventListener("click", () => {
         appState[metalKey].gradeVal = grade.value;
+        setActiveSubTab("CALCULATOR", metalKey);
         appState.activeHubTab = "PIECE";
         saveToStorage();
         renderAll();
-        document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
 
       (sp.flagship ? flagGrid : secGrid).appendChild(card);
@@ -1587,6 +2065,26 @@
       eqGrid.appendChild(tile);
     });
 
+    const markupSummary = document.getElementById("jewelerMarkupSummary");
+    const showMarkup = (res.hasMk || res.hasSpread) && res.metalUsd !== null;
+    markupSummary.classList.toggle("hidden", !showMarkup);
+    if (showMarkup) {
+      if (res.anyMissingFx) {
+        document.getElementById("jewelerMarkupVal").textContent = "بحاجة لسعر الصرف";
+      } else {
+        const pctPart = res.jewelerMarkupPct !== null ? ` (${formatNumber(res.jewelerMarkupPct, 1)}%)` : "";
+        const iqdPart = res.jewelerMarkupIqd !== null ? ` • ${formatNumber(res.jewelerMarkupIqd, 0)} د.ع` : "";
+        document.getElementById("jewelerMarkupVal").textContent = `$${formatNumber(res.jewelerMarkupUsd, 2)}${pctPart}${iqdPart}`;
+      }
+      const rtRow = document.getElementById("roundTripDiffRow");
+      const showRt = res.hasSpread && res.roundTripDiffUsd !== null;
+      rtRow.classList.toggle("hidden", !showRt);
+      if (showRt) {
+        const rtIqd = res.roundTripDiffIqd !== null ? ` • ${formatNumber(res.roundTripDiffIqd, 0)} د.ع` : "";
+        document.getElementById("roundTripDiffVal").textContent = `$${formatNumber(res.roundTripDiffUsd, 2)}${rtIqd}`;
+      }
+    }
+
     document.getElementById("stagePreUsd").textContent = res.metalUsd !== null ? `$${formatNumber(res.metalUsd, 2)}` : "—";
     document.getElementById("stagePreIqd").textContent = res.metalIqd !== null ? `${formatNumber(res.metalIqd, 0)} د.ع` : "";
     document.getElementById("stagePostUsd").textContent = res.subUsd !== null ? `$${formatNumber(res.subUsd, 2)}` : (res.mkMissingFx ? "بحاجة لسعر الصرف" : "—");
@@ -1635,7 +2133,7 @@
     }
     if (res.hasSpread) {
       const spLabel = (ms.spreadMode || "PERCENT") === "PERCENT"
-        ? `السبريد / الهامش (${formatNumber(res.spVal, 2)}%):`
+        ? `السبريد / الهامش (${formatCleanDecimal(res.spVal, 3)}%):`
         : `السبريد / الهامش (${(ms.spreadScope || "PER_GRAM") === "PER_GRAM" ? "لكل غرام" : "شامل"}):`;
       const spTxt = res.spUsd !== null
         ? `$${formatNumber(res.spUsd, 2)}${fx && res.spIqd !== null ? ` (${formatNumber(res.spIqd, 0)} د.ع)` : ""}`
@@ -1809,20 +2307,135 @@
     });
   }
 
+  function renderCurrencyTab() {
+    const fx = parsePositive(appState.fxInput);
+    const apiVal = parsePositive(appState.fxApiRate);
+    document.getElementById("fxBenchApiVal").textContent = apiVal ? `${formatNumber(apiVal, 1)} د.ع` : "مباشر...";
+    document.querySelectorAll(".fx-benchmark-card").forEach((c) => {
+      c.classList.toggle("active", c.dataset.fxQuick === appState.fxSource);
+    });
+
+    const isUsdToIqd = appState.convUsdToIqd !== false;
+    document.getElementById("convDirectionText").textContent = isUsdToIqd ? "USD ← IQD" : "IQD ← USD";
+    document.getElementById("convInputPrefix").textContent = isUsdToIqd ? "$ USD" : "د.ع IQD";
+    const convEl = document.getElementById("convInput");
+    if (document.activeElement !== convEl) convEl.value = appState.convAmount || "";
+
+    const chipsRow = document.getElementById("convChipsRow");
+    chipsRow.replaceChildren();
+    const chipSpecs = isUsdToIqd
+      ? [
+          { val: "100", lbl: "$100" },
+          { val: "500", lbl: "$500" },
+          { val: "1000", lbl: "$1,000" },
+          { val: "5000", lbl: "$5,000" }
+        ]
+      : [
+          { val: "100000", lbl: "100 ألف" },
+          { val: "500000", lbl: "500 ألف" },
+          { val: "1000000", lbl: "1 مليون" },
+          { val: "5000000", lbl: "5 مليون" }
+        ];
+    chipSpecs.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fx-pill" + (appState.convAmount === c.val ? " active" : "");
+      btn.textContent = c.lbl;
+      btn.addEventListener("click", () => {
+        appState.convAmount = c.val;
+        saveToStorage();
+        renderCurrencyTab();
+      });
+      chipsRow.appendChild(btn);
+    });
+
+    const amt = parsePositive(appState.convAmount);
+    const fxMeta = FX_SOURCES[appState.fxSource];
+    document.getElementById("convOutputLabel").textContent = isUsdToIqd
+      ? `المقابل بالدينار العراقي (${fxMeta.badge})`
+      : `المقابل بالدولار الأمريكي (${fxMeta.badge})`;
+
+    const outValEl = document.getElementById("convOutputValue");
+    const cmpEl = document.getElementById("convCompareRows");
+    cmpEl.replaceChildren();
+
+    if (amt && fx) {
+      if (isUsdToIqd) {
+        outValEl.textContent = `${formatNumber(amt * fx, 0)} د.ع`;
+      } else {
+        outValEl.textContent = `$${formatNumber(amt / fx, 2)}`;
+      }
+      const addCmp = (label, rate, isHi = false) => {
+        const row = document.createElement("div");
+        row.className = "breakdown-row";
+        const s1 = document.createElement("span");
+        s1.className = "tiny-muted";
+        s1.textContent = label;
+        const s2 = document.createElement("span");
+        s2.className = "mono bold ltr" + (isHi ? " delta-up" : "");
+        s2.textContent = isUsdToIqd ? `${formatNumber(amt * rate, 0)} د.ع` : `$${formatNumber(amt / rate, 2)}`;
+        row.appendChild(s1);
+        row.appendChild(s2);
+        cmpEl.appendChild(row);
+      };
+      addCmp("حسب السوق الموازي (1671):", 1671);
+      addCmp("حسب الرسمي CBI (1510):", 1510);
+      if (apiVal) addCmp("حسب الفوركس العالمي:", apiVal, true);
+    } else {
+      outValEl.textContent = "—";
+    }
+
+    const gOz = parsePositive(appState.GOLD.ozInput);
+    const sOz = parsePositive(appState.SILVER.ozInput);
+    document.getElementById("fxGoldOzIqd").textContent = gOz
+      ? `$${formatNumber(gOz, 2)}${fx ? ` • ${formatNumber(gOz * fx, 0)} د.ع` : ""}`
+      : "—";
+    document.getElementById("fxSilverOzIqd").textContent = sOz
+      ? `$${formatNumber(sOz, 3)}${fx ? ` • ${formatNumber(sOz * fx, 0)} د.ع` : ""}`
+      : "—";
+  }
+
   function renderAll() {
     const isSilver = appState.activeMetal === "SILVER";
+    const mainTab = getActiveSubTab();
+    appState.activeMainTab = mainTab;
     document.body.className = isSilver ? "theme-silver" : "theme-gold";
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", isSilver ? "#040D1C" : "#050E1E");
-    document.getElementById("tabGold").classList.toggle("active", !isSilver);
-    document.getElementById("tabSilver").classList.toggle("active", isSilver);
+    if (metaTheme) metaTheme.setAttribute("content", isSilver ? "#030A18" : "#040B1A");
+
+    document.querySelectorAll(".primary-metal-tab").forEach((b) => {
+      const active = b.dataset.metal === appState.activeMetal;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".main-tab-btn").forEach((b) => {
+      const active = b.dataset.mainTab === mainTab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.getElementById("tabViewExchange").classList.toggle("hidden", mainTab !== "EXCHANGE");
+    document.getElementById("tabViewCalculator").classList.toggle("hidden", mainTab !== "CALCULATOR");
+    document.getElementById("tabViewCurrency").classList.toggle("hidden", mainTab !== "CURRENCY");
+
+    document.getElementById("metalIdentityTitle").textContent = isSilver
+      ? "قسم الفضة الخالصة والإسترلينية (XAG)"
+      : "قسم الذهب والسبائك (XAU)";
+    document.getElementById("metalIdentityDesc").textContent = isSilver
+      ? "نقاوة 999.9 • 999 • 925 • 900 • 800 والسبائك"
+      : "عيارات 24 • 22 • 21 • 18 • 9 والمثقال العراقي";
+
     renderSyncBanner();
-    renderPopularKarats();
     renderInputsAndFx();
-    renderTradingViewAndOhlc();
-    renderHubTabsAndPanels();
-    renderGramTableAndPiece();
-    renderSaved();
+    if (mainTab === "EXCHANGE") {
+      renderPopularKarats();
+      renderTradingViewAndOhlc();
+    } else if (mainTab === "CALCULATOR") {
+      renderHubTabsAndPanels();
+      renderGramTableAndPiece();
+      renderSaved();
+    } else if (mainTab === "CURRENCY") {
+      renderCurrencyTab();
+    }
   }
 
   function showToast(text) {
@@ -1854,7 +2467,9 @@
       if (!navigator.onLine) return;
       if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
         fetchLivePrices(false);
-        if (Date.now() - lastOhlcFetchMs >= 30000) {
+        const tfKey = migrateTimeframe(appState.chartTimeframe);
+        const ohlcMs = ["M1", "M5", "M15"].includes(tfKey) ? 12000 : 30000;
+        if (Date.now() - lastOhlcFetchMs >= ohlcMs) {
           fetchOhlcForActive(false);
         }
       }
@@ -1863,41 +2478,59 @@
 
   // --- Event Listeners ---
   function bindEvents() {
-    document.querySelectorAll(".metal-tab").forEach((btn) => {
+    document.querySelectorAll(".primary-metal-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        appState.activeMetal = btn.dataset.metal;
+        const nextMetal = btn.dataset.metal === "SILVER" ? "SILVER" : "GOLD";
+        if (nextMetal !== appState.activeMetal) {
+          lastTvKey = "";
+          appState.activeMetal = nextMetal;
+        }
         saveToStorage();
         renderAll();
+        if (getActiveSubTab() === "EXCHANGE") {
+          requestAnimationFrame(() => renderTradingViewAndOhlc());
+        }
         fetchOhlcForActive(true);
-      });
-    });
-
-    document.querySelectorAll(".poll-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const chosen = Number(btn.dataset.poll);
-        appState.pollSec = [1, 2, 5].includes(chosen) ? chosen : 2;
-        appState.autoSync = true;
-        saveToStorage();
-        restartPolling();
-        fetchLivePrices(true);
-        renderAll();
       });
     });
 
     document.getElementById("toggleAutoSyncBtn").addEventListener("click", () => {
       appState.autoSync = !appState.autoSync;
+      if (appState.autoSync) {
+        hasLiveGoldBaseline = false;
+        hasLiveSilverBaseline = false;
+        if (cachedSnapshot.goldOzUsd) {
+          lastGoldPrice = cachedSnapshot.goldOzUsd;
+          appState.GOLD.ozInput = cachedSnapshot.goldOzUsd.toFixed(2);
+          appState.GOLD.lastSeenOz = cachedSnapshot.goldOzUsd;
+        }
+        if (cachedSnapshot.silverOzUsd) {
+          lastSilverPrice = cachedSnapshot.silverOzUsd;
+          appState.SILVER.ozInput = cachedSnapshot.silverOzUsd.toFixed(silverOzDecimals(cachedSnapshot.silverOzUsd));
+          appState.SILVER.lastSeenOz = cachedSnapshot.silverOzUsd;
+        }
+      }
       saveToStorage();
-      if (appState.autoSync) fetchLivePrices(true);
+      if (appState.autoSync) {
+        startRealtimeStreams();
+        fetchLivePrices(true);
+      } else {
+        stopRealtimeStreams();
+      }
       renderAll();
     });
 
     document.getElementById("manualRefreshBtn").addEventListener("click", () => {
       appState.autoSync = true;
+      hasLiveGoldBaseline = false;
+      hasLiveSilverBaseline = false;
+      tvWsCooldownUntil = 0;
       if (appState.fxSource !== "MANUAL") {
         appState.fxAuto = true;
         if (FX_SOURCES[appState.fxSource]?.preset) appState.fxInput = FX_SOURCES[appState.fxSource].preset;
       }
       saveToStorage();
+      startRealtimeStreams();
       fetchLivePrices(true);
       fetchOhlcForActive(true);
       renderAll();
@@ -1972,15 +2605,15 @@
 
     document.querySelectorAll(".tv-tf-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        appState.chartTimeframe = migrateTimeframe(b.dataset.tf);
+        const nextTf = migrateTimeframe(b.dataset.tf);
+        if (nextTf === appState.chartTimeframe) return;
+        appState.chartTimeframe = nextTf;
+        ohlcState.GOLD = { bar: null, source: "", tfKey: "" };
+        ohlcState.SILVER = { bar: null, source: "", tfKey: "" };
         saveToStorage();
         renderTradingViewAndOhlc();
         fetchOhlcForActive(true);
       });
-    });
-
-    document.getElementById("refreshOhlcBtn").addEventListener("click", () => {
-      fetchOhlcForActive(true);
     });
 
     function closeFullscreenChart() {
@@ -2070,36 +2703,61 @@
       renderAll();
     });
 
-    // Quick-jump bar & Hub navigation
-    document.querySelectorAll(".quick-jump-btn").forEach((btn) => {
+    // Pinned Sub-Tabs & Cross-Section Links
+    document.querySelectorAll(".main-tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll(".quick-jump-btn").forEach((b) => b.classList.toggle("active", b === btn));
-        const jump = btn.dataset.jump;
-        if (jump === "popular") {
-          document.getElementById("popularKaratsCard").scrollIntoView({ behavior: "smooth", block: "start" });
-        } else if (jump === "hub-piece") {
-          appState.activeHubTab = "PIECE";
-          saveToStorage();
-          renderHubTabsAndPanels();
-          document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
-        } else if (jump === "market") {
-          document.getElementById("tradingViewCard").scrollIntoView({ behavior: "smooth", block: "start" });
-        } else if (jump === "saved") {
-          const savedCard = document.getElementById("savedCard");
-          if (savedCard.classList.contains("hidden")) {
-            showToast("لا توجد تسعيرات محفوظة بعد — اضغط «حفظ» داخل الحاسبة.");
-          } else {
-            savedCard.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
+        const nextTab = btn.dataset.mainTab || "EXCHANGE";
+        setActiveSubTab(nextTab);
+        saveToStorage();
+        renderAll();
+        if (nextTab === "EXCHANGE") {
+          requestAnimationFrame(() => renderTradingViewAndOhlc());
         }
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
     });
 
     document.getElementById("popularToHubBtn").addEventListener("click", () => {
+      setActiveSubTab("CALCULATOR");
       appState.activeHubTab = "PIECE";
       saveToStorage();
-      renderHubTabsAndPanels();
-      document.getElementById("calcHubCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    document.getElementById("ratesToCurrencyBtn").addEventListener("click", () => {
+      setActiveSubTab("CURRENCY");
+      saveToStorage();
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    document.querySelectorAll(".fx-benchmark-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const src = btn.dataset.fxQuick;
+        appState.fxSource = src;
+        appState.fxAuto = true;
+        if (FX_SOURCES[src]?.preset) appState.fxInput = FX_SOURCES[src].preset;
+        else if (appState.fxApiRate) appState.fxInput = appState.fxApiRate;
+        saveToStorage();
+        if (src === "FX_API") fetchLivePrices(true);
+        renderAll();
+      });
+    });
+
+    document.getElementById("convSwapBtn").addEventListener("click", () => {
+      appState.convUsdToIqd = !(appState.convUsdToIqd !== false);
+      appState.convAmount = appState.convUsdToIqd ? "100" : "167100";
+      saveToStorage();
+      renderCurrencyTab();
+    });
+
+    document.getElementById("convInput").addEventListener("input", (e) => {
+      const clean = sanitizeDecimalInput(e.target.value);
+      if (e.target.value !== clean) e.target.value = clean;
+      appState.convAmount = clean;
+      saveToStorage();
+      renderCurrencyTab();
     });
 
     document.getElementById("hubRefStripBtn").addEventListener("click", () => {
@@ -2204,7 +2862,7 @@
         timestampFormatted: formatBaghdadTimestamp(),
         metalName: METALS[metalKey].arabicName,
         gradeLabel: metalKey === "GOLD" ? `عيار ${res.grade.label}` : `نقاوة ${res.grade.label}`,
-        weightSummary: `${formatNumber(res.rawW, 2)} ${res.unitInfo.short}`,
+        weightSummary: `${formatCleanDecimal(res.rawW, 4)} ${res.unitInfo.short}`,
         totalUsdText: `$${formatNumber(res.totUsd, 2)}`,
         totalIqdText: res.totIqd !== null ? `${formatNumber(res.totIqd, 0)} د.ع` : "",
         fullSummary: res.summary
@@ -2237,8 +2895,10 @@
     window.addEventListener("online", () => {
       isOnline = true;
       consecutiveQuoteFailures = 0;
+      tvWsCooldownUntil = 0;
       lastTvKey = "";
       lastFullscreenTvKey = "";
+      startRealtimeStreams();
       fetchLivePrices(true);
       fetchOhlcForActive(true);
       renderSyncBanner();
@@ -2246,11 +2906,20 @@
     });
     window.addEventListener("offline", () => {
       isOnline = false;
+      stopRealtimeStreams();
       renderSyncBanner();
       renderTradingViewAndOhlc();
     });
+    window.addEventListener("pagehide", () => {
+      flushPendingPersist();
+    });
     document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        flushPendingPersist();
+        return;
+      }
       if (document.visibilityState === "visible" && navigator.onLine) {
+        startRealtimeStreams();
         if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
           fetchLivePrices(true);
         }
@@ -2292,6 +2961,7 @@
   }, 1000);
 
   if (navigator.onLine) {
+    startRealtimeStreams();
     if (appState.autoSync || (appState.fxAuto && appState.fxSource === "FX_API")) {
       fetchLivePrices(true);
     }

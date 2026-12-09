@@ -14,6 +14,7 @@ import com.example.domain.GoldSilverMath
 import com.example.model.CachedMarketSnapshot
 import com.example.model.ChartTimeframe
 import com.example.model.FxSource
+import com.example.model.MainSectionTab
 import com.example.model.MakingCurrency
 import com.example.model.MakingType
 import com.example.model.MetalQuote
@@ -33,6 +34,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -40,11 +43,21 @@ import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class FastMarketBundle(
+  val gold: MetalQuote? = null,
+  val silver: MetalQuote? = null,
+  val goldOhlc: OhlcBar? = null,
+  val silverOhlc: OhlcBar? = null,
+  val usdToIqdApi: Double? = null,
+)
 
 private val Context.calcDataStore: DataStore<Preferences> by preferencesDataStore(name = "gold_silver_calc_v1")
 
@@ -77,27 +90,68 @@ class MetalPriceRepository(private val context: Context) {
     }
   }
 
-  private val sharedPool = ConnectionPool(12, 2, TimeUnit.MINUTES)
+  private val sharedPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+  private val fastDispatcher = Dispatcher().apply {
+    maxRequests = 64
+    maxRequestsPerHost = 16
+  }
 
   private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    .dispatcher(fastDispatcher)
     .connectionPool(sharedPool)
+    .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
     .cookieJar(inMemoryCookieJar)
     .retryOnConnectionFailure(true)
-    .connectTimeout(4000, TimeUnit.MILLISECONDS)
-    .readTimeout(5000, TimeUnit.MILLISECONDS)
-    .writeTimeout(4000, TimeUnit.MILLISECONDS)
+    .connectTimeout(3200, TimeUnit.MILLISECONDS)
+    .readTimeout(4200, TimeUnit.MILLISECONDS)
+    .writeTimeout(3200, TimeUnit.MILLISECONDS)
     .build()
 
   private val liveQuoteClient: OkHttpClient = httpClient.newBuilder()
-    .connectTimeout(1500, TimeUnit.MILLISECONDS)
-    .readTimeout(1800, TimeUnit.MILLISECONDS)
-    .writeTimeout(1500, TimeUnit.MILLISECONDS)
-    .callTimeout(2500, TimeUnit.MILLISECONDS)
+    .connectTimeout(1100, TimeUnit.MILLISECONDS)
+    .readTimeout(1200, TimeUnit.MILLISECONDS)
+    .writeTimeout(1100, TimeUnit.MILLISECONDS)
+    .callTimeout(1600, TimeUnit.MILLISECONDS)
     .build()
+
+  private val wsClient: OkHttpClient = OkHttpClient.Builder()
+    .dispatcher(fastDispatcher)
+    .connectionPool(sharedPool)
+    .pingInterval(15, TimeUnit.SECONDS)
+    .connectTimeout(4000, TimeUnit.MILLISECONDS)
+    .readTimeout(0, TimeUnit.MILLISECONDS)
+    .writeTimeout(4000, TimeUnit.MILLISECONDS)
+    .retryOnConnectionFailure(true)
+    .build()
+
+  private val tvClient = TradingViewRealtimeClient(
+    httpClient = liveQuoteClient,
+    wsClient = wsClient,
+  )
+
+  val isTvStreamConnected: StateFlow<Boolean> get() = tvClient.isConnected
+  val tvLiveTicks: SharedFlow<TradingViewTick> get() = tvClient.liveTicks
+  val tvSeriesUpdates: SharedFlow<TradingViewSeriesUpdate> get() = tvClient.seriesUpdates
 
   private val sourceFailureUntilMs = ConcurrentHashMap<String, Long>()
   @Volatile private var cachedYahooCrumb: String? = null
   @Volatile private var cachedYahooCrumbAtMs: Long = 0L
+
+  fun startTvRealtimeStream() {
+    if (isCurrentlyOnline()) {
+      tvClient.start()
+    }
+  }
+
+  fun stopTvRealtimeStream() {
+    tvClient.stop()
+  }
+
+  fun reconnectTvRealtimeStream() {
+    if (isCurrentlyOnline()) {
+      tvClient.reconnectNow()
+    }
+  }
 
   fun isCurrentlyOnline(): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -162,7 +216,74 @@ class MetalPriceRepository(private val context: Context) {
     sourceFailureUntilMs.remove(key)
   }
 
+  suspend fun fetchFastMarketBundle(fetchFxApi: Boolean): FastMarketBundle = withContext(Dispatchers.IO) {
+    val now = System.currentTimeMillis()
+    val tvScannerKey = "tv:scanner"
+
+    coroutineScope {
+      val tvDeferred = if (!isSourceCoolingDown(tvScannerKey, now)) {
+        async {
+          val snap = tvClient.fetchScannerSnapshotSync()
+          if (snap != null && (snap.gold != null || snap.silver != null)) {
+            clearSourceFailed(tvScannerKey)
+          } else {
+            markSourceFailed(tvScannerKey, 4_000L)
+          }
+          snap
+        }
+      } else null
+
+      val goldFallbackDeferred = async { fetchMetalQuoteDirect("XAU") }
+      val silverFallbackDeferred = async { fetchMetalQuoteDirect("XAG") }
+      val fxDeferred = if (fetchFxApi) async { fetchUsdToIqdRate() } else null
+
+      val tvSnap = tvDeferred?.await()
+      val fbGold = goldFallbackDeferred.await()
+      val fbSilver = silverFallbackDeferred.await()
+      val apiFx = fxDeferred?.await()
+
+      val resolvedGold = when {
+        tvSnap?.gold != null -> tvSnap.gold.copy(
+          bidUsd = tvSnap.gold.bidUsd ?: fbGold?.bidUsd,
+          askUsd = tvSnap.gold.askUsd ?: fbGold?.askUsd,
+        )
+        else -> fbGold
+      }
+      val resolvedSilver = when {
+        tvSnap?.silver != null -> tvSnap.silver.copy(
+          bidUsd = tvSnap.silver.bidUsd ?: fbSilver?.bidUsd,
+          askUsd = tvSnap.silver.askUsd ?: fbSilver?.askUsd,
+        )
+        else -> fbSilver
+      }
+      val resolvedFx = apiFx ?: tvSnap?.usdToIqd
+
+      FastMarketBundle(
+        gold = resolvedGold,
+        silver = resolvedSilver,
+        goldOhlc = tvSnap?.goldOhlc,
+        silverOhlc = tvSnap?.silverOhlc,
+        usdToIqdApi = resolvedFx,
+      )
+    }
+  }
+
   suspend fun fetchMetalQuote(symbol: String, includeBbo: Boolean = false): MetalQuote? = withContext(Dispatchers.IO) {
+    val tvScannerKey = "tv:scanner"
+    val now = System.currentTimeMillis()
+    val tvSnap = if (!isSourceCoolingDown(tvScannerKey, now)) {
+      tvClient.fetchScannerSnapshotSync()?.also { snap ->
+        if (snap.gold != null || snap.silver != null) clearSourceFailed(tvScannerKey)
+        else markSourceFailed(tvScannerKey, 4_000L)
+      }
+    } else null
+
+    val tvMatch = if (symbol == "XAU") tvSnap?.gold else tvSnap?.silver
+    if (tvMatch != null) return@withContext tvMatch
+    fetchMetalQuoteDirect(symbol)
+  }
+
+  private suspend fun fetchMetalQuoteDirect(symbol: String): MetalQuote? = withContext(Dispatchers.IO) {
     val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
     fun isOk(p: Double?): Boolean = p != null && p.isFinite() && p in minPrice..maxPrice
 
@@ -170,7 +291,7 @@ class MetalPriceRepository(private val context: Context) {
     val goldApiKey = "gold-api:$symbol"
     val swissKey = "swissquote:$symbol"
 
-    // Query primary feeds in parallel so live ticks complete in the latency of the fastest source
+    // Query direct feeds in parallel with minimal latency
     val (goldApiQuote, swissQuote) = coroutineScope {
       val gDeferred = if (!isSourceCoolingDown(goldApiKey, now)) {
         async {
@@ -181,12 +302,12 @@ class MetalPriceRepository(private val context: Context) {
               if (isOk(p1)) MetalQuote(priceUsd = p1, source = "gold-api") else null
             }.getOrNull()
           }
-          if (parsed != null) clearSourceFailed(goldApiKey) else markSourceFailed(goldApiKey, 20_000L)
+          if (parsed != null) clearSourceFailed(goldApiKey) else markSourceFailed(goldApiKey, 4_000L)
           parsed
         }
       } else null
 
-      val sDeferred = if (!isSourceCoolingDown(swissKey, now) && (includeBbo || isSourceCoolingDown(goldApiKey, now))) {
+      val sDeferred = if (!isSourceCoolingDown(swissKey, now)) {
         async {
           val body2 = getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")
           val parsed = body2?.let { body ->
@@ -206,7 +327,7 @@ class MetalPriceRepository(private val context: Context) {
               } else null
             }.getOrNull()
           }
-          if (parsed != null) clearSourceFailed(swissKey) else markSourceFailed(swissKey, 20_000L)
+          if (parsed != null) clearSourceFailed(swissKey) else markSourceFailed(swissKey, 4_000L)
           parsed
         }
       } else null
@@ -223,40 +344,76 @@ class MetalPriceRepository(private val context: Context) {
     }
     if (swissQuote != null) return@withContext swissQuote
 
-    // Retry Swissquote synchronously if both gold-api failed and includeBbo was false
-    if (!isSourceCoolingDown(swissKey, now)) {
-      getLiveBody("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/$symbol/USD")?.let { body ->
-        val parsed = runCatching {
-          val arr = JSONArray(body)
-          if (arr.length() > 0) {
-            val prices = arr.getJSONObject(0).optJSONArray("spreadProfilePrices")
-            if (prices != null && prices.length() > 0) {
-              val sp = prices.getJSONObject(0)
-              val bid = sp.optDouble("bid", Double.NaN)
-              val ask = sp.optDouble("ask", Double.NaN)
-              if (bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0) {
-                val mid = (bid + ask) / 2.0
-                if (isOk(mid)) MetalQuote(priceUsd = mid, bidUsd = bid, askUsd = ask, source = "swissquote") else null
-              } else null
-            } else null
-          } else null
-        }.getOrNull()
-        if (parsed != null) {
-          clearSourceFailed(swissKey)
-          return@withContext parsed
-        }
-      }
-    }
-
-    // Gold rapid fallback: Binance PAXGUSDT
+    // Gold & Silver rapid fallbacks
     if (symbol == "XAU") {
-      getLiveBody("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT")?.let { body ->
-        runCatching {
-          val p4 = JSONObject(body).optString("price").toDoubleOrNull()
-          if (isOk(p4)) {
-            return@withContext MetalQuote(priceUsd = p4!!, source = "binance:PAXG")
+      val binanceKey = "binance:PAXG"
+      if (!isSourceCoolingDown(binanceKey, now)) {
+        getLiveBody("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT")?.let { body ->
+          runCatching {
+            val p4 = JSONObject(body).optString("price").toDoubleOrNull()
+            if (isOk(p4)) {
+              clearSourceFailed(binanceKey)
+              return@withContext MetalQuote(priceUsd = p4!!, source = "binance:PAXG")
+            }
           }
         }
+        markSourceFailed(binanceKey, 30_000L)
+      }
+
+      val cbKey = "coinbase:PAXG"
+      if (!isSourceCoolingDown(cbKey, now)) {
+        getLiveBody("https://api.coinbase.com/v2/prices/PAXG-USD/spot")?.let { body ->
+          runCatching {
+            val amount = JSONObject(body).optJSONObject("data")?.optString("amount")?.toDoubleOrNull()
+            if (isOk(amount)) {
+              clearSourceFailed(cbKey)
+              return@withContext MetalQuote(priceUsd = amount!!, source = "coinbase:PAXG")
+            }
+          }
+        }
+        markSourceFailed(cbKey, 30_000L)
+      }
+
+      val jsdGoldKey = "jsdelivr:xau"
+      if (!isSourceCoolingDown(jsdGoldKey, now)) {
+        getLiveBody("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json")?.let { body ->
+          runCatching {
+            val p = JSONObject(body).optJSONObject("xau")?.optDouble("usd", Double.NaN)
+            if (isOk(p)) {
+              clearSourceFailed(jsdGoldKey)
+              return@withContext MetalQuote(priceUsd = p!!, source = "market-ref")
+            }
+          }
+        }
+        markSourceFailed(jsdGoldKey, 60_000L)
+      }
+    } else {
+      val cgSilverKey = "coingecko:kag"
+      if (!isSourceCoolingDown(cgSilverKey, now)) {
+        getLiveBody("https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd")?.let { body ->
+          runCatching {
+            val p = JSONObject(body).optJSONObject("kinesis-silver")?.optDouble("usd", Double.NaN)
+            if (isOk(p)) {
+              clearSourceFailed(cgSilverKey)
+              return@withContext MetalQuote(priceUsd = p!!, source = "kag:XAG")
+            }
+          }
+        }
+        markSourceFailed(cgSilverKey, 30_000L)
+      }
+
+      val jsdSilverKey = "jsdelivr:xag"
+      if (!isSourceCoolingDown(jsdSilverKey, now)) {
+        getLiveBody("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json")?.let { body ->
+          runCatching {
+            val p = JSONObject(body).optJSONObject("xag")?.optDouble("usd", Double.NaN)
+            if (isOk(p)) {
+              clearSourceFailed(jsdSilverKey)
+              return@withContext MetalQuote(priceUsd = p!!, source = "market-ref")
+            }
+          }
+        }
+        markSourceFailed(jsdSilverKey, 60_000L)
       }
     }
 
@@ -284,10 +441,31 @@ class MetalPriceRepository(private val context: Context) {
   suspend fun fetchOhlcSnapshot(
     symbol: String,
     timeframe: ChartTimeframe,
-  ): Pair<OhlcBar, String>? = withContext(Dispatchers.IO) {
-    val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+  ): Pair<OhlcBar, String>? = fetchOhlcSeries(symbol, timeframe)?.let { (series, source) ->
+    series.lastOrNull()?.let { it to source }
+  }
 
-    val yahooResult = fetchYahooOhlc(
+  suspend fun fetchOhlcSeries(
+    symbol: String,
+    timeframe: ChartTimeframe,
+  ): Pair<List<OhlcBar>, String>? = withContext(Dispatchers.IO) {
+    val (minPrice, maxPrice) = if (symbol == "XAU") 300.0 to 30000.0 else 3.0 to 1500.0
+    val tvSymbol = if (symbol == "XAU") "OANDA:XAUUSD" else "OANDA:XAGUSD"
+
+    // 1. Primary authentic TradingView real-time chart candles via WebSocket
+    val tvBars = tvClient.fetchChartSeries(
+      tvSymbol = tvSymbol,
+      wsResolution = timeframe.tvWsResolution,
+      minPrice = minPrice,
+      maxPrice = maxPrice,
+      timeoutMs = 1900L,
+    )
+    if (!tvBars.isNullOrEmpty()) {
+      return@withContext tvBars.takeLast(48) to "TradingView ($tvSymbol)"
+    }
+
+    // 2. Multi-source rapid fallbacks
+    val yahooResult = fetchYahooOhlcSeries(
       symbol = symbol,
       timeframe = timeframe,
       minPrice = minPrice,
@@ -296,7 +474,7 @@ class MetalPriceRepository(private val context: Context) {
     if (yahooResult != null) return@withContext yahooResult
 
     if (symbol == "XAU") {
-      val binanceResult = fetchBinanceOhlc(
+      val binanceResult = fetchBinanceOhlcSeries(
         pair = "PAXGUSDT",
         interval = timeframe.binanceInterval,
         minPrice = minPrice,
@@ -304,14 +482,14 @@ class MetalPriceRepository(private val context: Context) {
       )
       if (binanceResult != null) return@withContext binanceResult
 
-      val coinbaseResult = fetchCoinbaseOhlc(
+      val coinbaseResult = fetchCoinbaseOhlcSeries(
         timeframe = timeframe,
         minPrice = minPrice,
         maxPrice = maxPrice,
       )
       if (coinbaseResult != null) return@withContext coinbaseResult
     } else {
-      val cgResult = fetchCoinGeckoSilverOhlc(
+      val cgResult = fetchCoinGeckoSilverOhlcSeries(
         timeframe = timeframe,
         minPrice = minPrice,
         maxPrice = maxPrice,
@@ -338,12 +516,12 @@ class MetalPriceRepository(private val context: Context) {
     return crumb
   }
 
-  private fun fetchYahooOhlc(
+  private fun fetchYahooOhlcSeries(
     symbol: String,
     timeframe: ChartTimeframe,
     minPrice: Double,
     maxPrice: Double,
-  ): Pair<OhlcBar, String>? {
+  ): Pair<List<OhlcBar>, String>? {
     val tickers = if (symbol == "XAU") {
       listOf("XAUUSD=X", "GC=F")
     } else {
@@ -379,15 +557,16 @@ class MetalPriceRepository(private val context: Context) {
         }
         if (body != null) {
           val parsed = parseYahooOhlcBars(body)
-          val latest = GoldSilverMath.extractLatestOhlcFromBars(
+          val series = GoldSilverMath.extractOhlcSeriesFromBars(
             bars = parsed,
             minPrice = minPrice,
             maxPrice = maxPrice,
             groupSize = timeframe.ohlcGroupSize,
+            maxCandles = 48,
           )
-          if (latest != null) {
+          if (series.isNotEmpty()) {
             clearSourceFailed(cooldownKey)
-            return latest to "Yahoo ($ticker)"
+            return series to "Yahoo ($ticker)"
           }
         }
         if (code == 429) {
@@ -399,35 +578,37 @@ class MetalPriceRepository(private val context: Context) {
     return null
   }
 
-  private fun fetchBinanceOhlc(
+  private fun fetchBinanceOhlcSeries(
     pair: String,
     interval: String,
     minPrice: Double,
     maxPrice: Double,
-  ): Pair<OhlcBar, String>? {
+  ): Pair<List<OhlcBar>, String>? {
     val cooldownKey = "binance:klines"
     if (isSourceCoolingDown(cooldownKey)) return null
-    val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=$interval&limit=6"
+    val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=$interval&limit=48"
     val body = getLiveBody(url) ?: run {
-      markSourceFailed(cooldownKey, 45_000L)
+      markSourceFailed(cooldownKey, 20_000L)
       return null
     }
     val bars = parseBinanceOhlcBars(body)
-    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+    val series = GoldSilverMath.extractOhlcSeriesFromBars(
       bars = bars,
       minPrice = minPrice,
       maxPrice = maxPrice,
       groupSize = 1,
-    ) ?: return null
+      maxCandles = 48,
+    )
+    if (series.isEmpty()) return null
     clearSourceFailed(cooldownKey)
-    return latest to "Binance:$pair"
+    return series to "Binance:$pair"
   }
 
-  private fun fetchCoinbaseOhlc(
+  private fun fetchCoinbaseOhlcSeries(
     timeframe: ChartTimeframe,
     minPrice: Double,
     maxPrice: Double,
-  ): Pair<OhlcBar, String>? {
+  ): Pair<List<OhlcBar>, String>? {
     val cooldownKey = "coinbase:candles"
     if (isSourceCoolingDown(cooldownKey)) return null
     val (granularity, groupSize) = when (timeframe) {
@@ -442,25 +623,27 @@ class MetalPriceRepository(private val context: Context) {
     }
     val url = "https://api.exchange.coinbase.com/products/PAXG-USD/candles?granularity=$granularity"
     val body = getBodyWithClient(httpClient, url) ?: run {
-      markSourceFailed(cooldownKey, 45_000L)
+      markSourceFailed(cooldownKey, 20_000L)
       return null
     }
     val bars = parseCoinbaseOhlcBars(body)
-    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+    val series = GoldSilverMath.extractOhlcSeriesFromBars(
       bars = bars,
       minPrice = minPrice,
       maxPrice = maxPrice,
       groupSize = groupSize,
-    ) ?: return null
+      maxCandles = 48,
+    )
+    if (series.isEmpty()) return null
     clearSourceFailed(cooldownKey)
-    return latest to "Coinbase:PAXG"
+    return series to "Coinbase:PAXG"
   }
 
-  private fun fetchCoinGeckoSilverOhlc(
+  private fun fetchCoinGeckoSilverOhlcSeries(
     timeframe: ChartTimeframe,
     minPrice: Double,
     maxPrice: Double,
-  ): Pair<OhlcBar, String>? {
+  ): Pair<List<OhlcBar>, String>? {
     val cooldownKey = "coingecko:kag-ohlc"
     if (isSourceCoolingDown(cooldownKey)) return null
     val days = when (timeframe) {
@@ -473,18 +656,20 @@ class MetalPriceRepository(private val context: Context) {
     }
     val url = "https://api.coingecko.com/api/v3/coins/kinesis-silver/ohlc?vs_currency=usd&days=$days"
     val body = getBodyWithClient(httpClient, url) ?: run {
-      markSourceFailed(cooldownKey, 45_000L)
+      markSourceFailed(cooldownKey, 25_000L)
       return null
     }
     val bars = parseCoinGeckoOhlcBars(body)
-    val latest = GoldSilverMath.extractLatestOhlcFromBars(
+    val series = GoldSilverMath.extractOhlcSeriesFromBars(
       bars = bars,
       minPrice = minPrice,
       maxPrice = maxPrice,
       groupSize = 1,
-    ) ?: return null
+      maxCandles = 48,
+    )
+    if (series.isEmpty()) return null
     clearSourceFailed(cooldownKey)
-    return latest to "KAG / XAGUSD"
+    return series to "KAG / XAGUSD"
   }
 
   private fun getBodyWithClient(client: OkHttpClient, url: String): String? {
@@ -670,6 +855,8 @@ class MetalPriceRepository(private val context: Context) {
 
   private fun encodeState(s: PersistedAppState): JSONObject = JSONObject().apply {
     put("activeMetal", s.activeMetal.name)
+    put("goldSubTab", s.goldSubTab.name)
+    put("silverSubTab", s.silverSubTab.name)
     put("autoSync", s.autoSync)
     put("pollSec", s.pollSec)
     put("chartTimeframe", s.chartTimeframe.name)
@@ -726,7 +913,7 @@ class MetalPriceRepository(private val context: Context) {
 
   private fun decodeState(o: JSONObject): PersistedAppState {
     val active = enumValueOr(o.optString("activeMetal"), MetalType.GOLD)
-    val poll = o.optInt("pollSec", 2).let { if (it in setOf(1, 2, 5)) it else 2 }
+    val poll = o.optInt("pollSec", 1).let { if (it in setOf(1, 2, 5)) it else 1 }
     val tf = decodeTimeframe(o.optString("chartTimeframe"))
     val fxSrc = enumValueOr(o.optString("fxSource"), FxSource.MARKET)
     val fxIn = o.optString("fxInput").ifBlank { "1671" }
@@ -757,6 +944,8 @@ class MetalPriceRepository(private val context: Context) {
 
     return PersistedAppState(
       activeMetal = active,
+      goldSubTab = enumValueOr(o.optString("goldSubTab"), MainSectionTab.EXCHANGE),
+      silverSubTab = enumValueOr(o.optString("silverSubTab"), MainSectionTab.EXCHANGE),
       autoSync = o.optBoolean("autoSync", true),
       pollSec = poll,
       chartTimeframe = tf,

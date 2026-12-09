@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.model.CurrencyConversionResult
 import com.example.model.GramTableRow
 import com.example.model.MakingCurrency
 import com.example.model.MakingType
@@ -32,13 +33,90 @@ object GoldSilverMath {
     askUsd: Double? = null,
   ): MetalState {
     if (!price.isFinite() || price <= 0.0) return ms
-    val cleanBid = bidUsd?.takeIf { it.isFinite() && it > 0.0 }
-    val cleanAsk = askUsd?.takeIf { it.isFinite() && it > 0.0 }
+    val rawBid = bidUsd?.takeIf { it.isFinite() && it > 0.0 }
+    val rawAsk = askUsd?.takeIf { it.isFinite() && it > 0.0 }
+
+    val (resolvedBid, resolvedAsk) = when {
+      rawBid != null && rawAsk != null -> {
+        val lo = minOf(rawBid, rawAsk, price)
+        val hi = maxOf(rawBid, rawAsk, price)
+        lo to hi
+      }
+      ms.marketBidUsd != null && ms.marketAskUsd != null -> {
+        val oldBid = ms.marketBidUsd
+        val oldAsk = ms.marketAskUsd
+        if (oldAsk >= oldBid && price in oldBid..oldAsk) {
+          oldBid to oldAsk
+        } else if (oldAsk > oldBid) {
+          val halfSpread = ((oldAsk - oldBid) / 2.0).coerceAtMost(price * 0.02)
+          (price - halfSpread).coerceAtLeast(0.0) to (price + halfSpread)
+        } else {
+          null to null
+        }
+      }
+      else -> null to null
+    }
+
     return ms.copy(
       lastSeenOz = price,
-      marketBidUsd = cleanBid ?: ms.marketBidUsd,
-      marketAskUsd = cleanAsk ?: ms.marketAskUsd,
+      marketBidUsd = resolvedBid,
+      marketAskUsd = resolvedAsk,
     )
+  }
+
+  fun updateOhlcWithLivePrice(bar: OhlcBar?, livePrice: Double): OhlcBar? {
+    if (bar == null || !livePrice.isFinite() || livePrice <= 0.0) return bar
+    return bar.copy(
+      highUsd = max(bar.highUsd, livePrice),
+      lowUsd = minOf(bar.lowUsd, livePrice),
+      closeUsd = livePrice,
+    )
+  }
+
+  fun updateOhlcSeriesWithLivePrice(series: List<OhlcBar>, livePrice: Double): List<OhlcBar> {
+    if (!livePrice.isFinite() || livePrice <= 0.0) return series
+    if (series.isEmpty()) return series
+    val updatedLast = updateOhlcWithLivePrice(series.last(), livePrice) ?: return series
+    return series.dropLast(1) + updatedLast
+  }
+
+  fun extractOhlcSeriesFromBars(
+    bars: List<OhlcBar>,
+    minPrice: Double,
+    maxPrice: Double,
+    groupSize: Int = 1,
+    maxCandles: Int = 48,
+  ): List<OhlcBar> {
+    val valid = bars.filter { bar ->
+      bar.openUsd.isFinite() && bar.openUsd in minPrice..maxPrice &&
+        bar.highUsd.isFinite() && bar.highUsd in minPrice..maxPrice &&
+        bar.lowUsd.isFinite() && bar.lowUsd in minPrice..maxPrice &&
+        bar.closeUsd.isFinite() && bar.closeUsd in minPrice..maxPrice &&
+        bar.highUsd >= bar.lowUsd
+    }
+    if (valid.isEmpty()) return emptyList()
+    val step = groupSize.coerceAtLeast(1)
+    val grouped = if (step == 1) {
+      valid
+    } else {
+      val tailOffset = valid.size % step
+      val aligned = if (tailOffset == 0) valid else valid.drop(tailOffset)
+      val chunks = aligned.chunked(step).ifEmpty { listOf(valid.takeLast(step)) }
+      chunks.map { chunk ->
+        val open = chunk.first().openUsd
+        val close = chunk.last().closeUsd
+        val high = max(max(open, close), chunk.maxOf { it.highUsd })
+        val low = minOf(minOf(open, close), chunk.minOf { it.lowUsd })
+        OhlcBar(
+          openUsd = open,
+          highUsd = high,
+          lowUsd = low,
+          closeUsd = close,
+          timestampMs = chunk.last().timestampMs,
+        )
+      }
+    }
+    return grouped.takeLast(maxCandles.coerceAtLeast(1))
   }
 
   fun extractLatestOhlcFromBars(
@@ -196,7 +274,7 @@ object GoldSilverMath {
         benchUsd = usdPerG?.let { "$${MarketTimeUtils.formatNumber(it * 5.0, 2)}" } ?: "—"
         benchIqd = iqdPerG?.let { "${MarketTimeUtils.formatNumber(it * 5.0, 0)} د.ع" } ?: ""
       } else if (metal == MetalType.GOLD && grade.value == "24") {
-        benchLabel = "أونصة (31.1 غ)"
+        benchLabel = "أونصة (31.103 غ)"
         benchUsd = curOz?.let { "$${MarketTimeUtils.formatNumber(it, 2)}" } ?: "—"
         benchIqd = if (curOz != null && validFx != null) "${MarketTimeUtils.formatNumber(curOz * validFx, 0)} د.ع" else ""
       } else if (metal == MetalType.SILVER && grade.value == "999") {
@@ -265,7 +343,7 @@ object GoldSilverMath {
 
     val subUsd = if (metalUsd != null && mkTotUsd != null) (metalUsd + mkTotUsd).takeIf { it.isFinite() } else null
     val metalIqd = if (validFx != null && metalUsd != null) (metalUsd * validFx).takeIf { it.isFinite() } else null
-    val subIqd = if (metalIqd != null) (metalIqd + (mkTotIqd ?: 0.0)).takeIf { it.isFinite() } else null
+    val subIqd = if (metalIqd != null && !mkMissingFx) (metalIqd + (mkTotIqd ?: 0.0)).takeIf { it.isFinite() } else null
 
     var spTotUsd: Double? = 0.0
     var spTotIqd: Double? = 0.0
@@ -348,7 +426,7 @@ object GoldSilverMath {
 
     val spreadDetailLabel = if (hasSpreadInput) {
       if (ms.spreadMode == SpreadMode.PERCENT) {
-        "السبريد / الهامش (${MarketTimeUtils.formatNumber(spVal, 2)}%):"
+        "السبريد / الهامش (${MarketTimeUtils.formatCleanDecimal(spVal, 3)}%):"
       } else {
         "السبريد / الهامش (${ms.spreadScope.label}):"
       }
@@ -365,10 +443,11 @@ object GoldSilverMath {
 
     val summary = if (metalUsd != null && totUsd != null && rawW != null && weightInGrams != null) {
       val gradeTxt = if (metal == MetalType.GOLD) "عيار ${grade.label}" else "نقاوة ${grade.label}"
+      val rawWTxt = MarketTimeUtils.formatCleanDecimal(rawW, 4)
       val wtTxt = if (ms.weightUnit == WeightUnit.GRAM) {
-        "${MarketTimeUtils.formatNumber(rawW, 2)} غ"
+        "$rawWTxt غ"
       } else {
-        "${MarketTimeUtils.formatNumber(rawW, 2)} ${ms.weightUnit.shortLabel} (${MarketTimeUtils.formatNumber(weightInGrams, 2)} غ)"
+        "$rawWTxt ${ms.weightUnit.shortLabel} (${MarketTimeUtils.formatCleanDecimal(weightInGrams, 3)} غ)"
       }
       buildList {
         add("تسعيرة ${metal.arabicName} ($gradeTxt | الوزن $wtTxt)")
@@ -388,8 +467,21 @@ object GoldSilverMath {
 
     val gradeLabelShort = if (metal == MetalType.GOLD) "عيار ${grade.label}" else "نقاوة ${grade.label}"
     val weightSummaryShort = if (rawW != null) {
-      "${MarketTimeUtils.formatNumber(rawW, 2)} ${ms.weightUnit.shortLabel}"
+      "${MarketTimeUtils.formatCleanDecimal(rawW, 4)} ${ms.weightUnit.shortLabel}"
     } else ""
+
+    val markupUsd = if (mkTotUsd != null && spTotUsd != null && (hasMkInput || hasSpreadInput)) {
+      (mkTotUsd + spTotUsd).takeIf { it.isFinite() }
+    } else null
+    val markupIqd = if (markupUsd != null && validFx != null && !anyMissingFx) (markupUsd * validFx).takeIf { it.isFinite() } else null
+    val markupPctText = if (markupUsd != null && metalUsd != null && metalUsd > 0.0) {
+      "+${MarketTimeUtils.formatNumber((markupUsd / metalUsd) * 100.0, 2)}%"
+    } else ""
+
+    val roundTripUsd = if (totUsd != null && bidUsd != null && hasSpreadInput) {
+      max(0.0, totUsd - bidUsd).takeIf { it.isFinite() }
+    } else null
+    val roundTripIqd = if (roundTripUsd != null && validFx != null && !anyMissingFx) (roundTripUsd * validFx).takeIf { it.isFinite() } else null
 
     return PieceBreakdownUi(
       preUsdText = if (metalUsd != null) "$${MarketTimeUtils.formatNumber(metalUsd, 2)}" else "—",
@@ -421,6 +513,15 @@ object GoldSilverMath {
       fineOzText = fineOzText,
       mithqalEqText = mithqalEqText,
       makingDetailText = makingDetailText,
+      jewelerMarkupUsdText = when {
+        markupUsd != null -> "$${MarketTimeUtils.formatNumber(markupUsd, 2)}"
+        anyMissingFx -> "بحاجة لسعر الصرف"
+        else -> "$0.00"
+      },
+      jewelerMarkupIqdText = if (markupIqd != null) "${MarketTimeUtils.formatNumber(markupIqd, 0)} د.ع" else "",
+      jewelerMarkupPctText = markupPctText,
+      roundTripDiffUsdText = if (roundTripUsd != null) "$${MarketTimeUtils.formatNumber(roundTripUsd, 2)}" else "$0.00",
+      roundTripDiffIqdText = if (roundTripIqd != null) "${MarketTimeUtils.formatNumber(roundTripIqd, 0)} د.ع" else "",
       gradeLabelShort = gradeLabelShort,
       weightSummaryShort = weightSummaryShort,
       invoiceSummary = summary,
@@ -490,5 +591,40 @@ object GoldSilverMath {
       budgetUsdEquivalentText = budgetEqText,
       isBelowFixedMakingFee = budgetUsd > 0.0 && (mkFixedUsd > 0.0 || spFixedUsd > 0.0) && netAfterFixedUsd <= 0.0,
     )
+  }
+
+  fun computeCurrencyConversion(
+    amountInput: String,
+    fxRate: Double?,
+    isUsdToIqd: Boolean,
+  ): CurrencyConversionResult {
+    val validFx = fxRate?.takeIf { it.isFinite() && it > 0.0 } ?: return CurrencyConversionResult()
+    val rawAmount = MarketTimeUtils.parsePositive(amountInput)
+    val per100 = "${MarketTimeUtils.formatNumber(validFx * 100.0, 0)} د.ع"
+    if (rawAmount == null) {
+      return CurrencyConversionResult(
+        isValid = false,
+        usdText = "—",
+        iqdText = "—",
+        perHundredUsdText = per100,
+      )
+    }
+    return if (isUsdToIqd) {
+      val iqd = rawAmount * validFx
+      CurrencyConversionResult(
+        isValid = true,
+        usdText = "$${MarketTimeUtils.formatNumber(rawAmount, 2)}",
+        iqdText = "${MarketTimeUtils.formatNumber(iqd, 0)} د.ع",
+        perHundredUsdText = per100,
+      )
+    } else {
+      val usd = rawAmount / validFx
+      CurrencyConversionResult(
+        isValid = true,
+        usdText = "$${MarketTimeUtils.formatNumber(usd, 2)}",
+        iqdText = "${MarketTimeUtils.formatNumber(rawAmount, 0)} د.ع",
+        perHundredUsdText = per100,
+      )
+    }
   }
 }

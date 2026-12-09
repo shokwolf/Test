@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <title>حاسبة الذهب والفضة</title>
-  <meta name="description" content="حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي، شارت TradingView التفاعلي، قراءة OHLC، والعمل بدون إنترنت." />
-  <meta name="theme-color" content="#050E1E" />
+  <meta name="description" content="حاسبة الذهب والفضة المباشرة مع التحويل للدينار العراقي، شارت TradingView التفاعلي، قراءة OHLC، الصيرفة العالمية والمحلية، والعمل بدون إنترنت." />
+  <meta name="theme-color" content="#040B1A" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -15,54 +15,75 @@
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://s3.tradingview.com" crossorigin />
+  <link rel="dns-prefetch" href="https://data.tradingview.com" />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Cairo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="theme-gold">
   <div class="bg-glow bg-glow-top" aria-hidden="true"></div>
   <div class="bg-glow bg-glow-bottom" aria-hidden="true"></div>
+  <div class="royal-pattern-overlay" aria-hidden="true"></div>
+
+  <!-- Pinned Top Chrome: Header + Fixed Navigation Tabs -->
+  <header class="pinned-top-chrome">
+    <div class="pinned-top-inner">
+      <div class="top-header">
+        <div class="header-brand">
+          <div class="brand-crest" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+              <path d="M14 2.5L25.5 14L14 25.5L2.5 14L14 2.5Z" stroke="currentColor" stroke-width="2" />
+              <path d="M14 7.8L20.2 14L14 20.2L7.8 14L14 7.8Z" fill="currentColor" opacity="0.84" />
+            </svg>
+          </div>
+          <div class="header-copy">
+            <h1>حاسبة الذهب والفضة</h1>
+            <p>مؤشر TradingView العالمي • حاسبة الأوزان والعيارات • الصيرفة بتوقيت بغداد</p>
+          </div>
+        </div>
+        <button type="button" id="resetPieceBtn" class="btn-outline-sm" title="تفريغ حقول القطعة">
+          <span>↺</span>
+          <span>تفريغ</span>
+        </button>
+      </div>
+
+      <nav class="pinned-metal-tabs" role="tablist" aria-label="اختيار المعدن الرئيسي">
+        <button type="button" id="tabGold" class="primary-metal-tab active" role="tab" aria-selected="true" data-metal="GOLD">
+          <span class="primary-metal-left">
+            <span class="metal-dot gold"></span>
+            <span>الذهب</span>
+            <span class="primary-metal-sym mono ltr">XAU</span>
+          </span>
+          <span id="navGoldPrice" class="mono primary-metal-price ltr">—</span>
+        </button>
+        <button type="button" id="tabSilver" class="primary-metal-tab" role="tab" aria-selected="false" data-metal="SILVER">
+          <span class="primary-metal-left">
+            <span class="metal-dot silver"></span>
+            <span>الفضة</span>
+            <span class="primary-metal-sym mono ltr">XAG</span>
+          </span>
+          <span id="navSilverPrice" class="mono primary-metal-price ltr">—</span>
+        </button>
+      </nav>
+
+      <nav class="main-tabs-bar" role="tablist" aria-label="التبويبات الفرعية">
+        <button type="button" class="main-tab-btn active" role="tab" aria-selected="true" data-main-tab="EXCHANGE">
+          <span class="main-tab-ico" aria-hidden="true">📊</span>
+          <span>البورصة</span>
+        </button>
+        <button type="button" class="main-tab-btn" role="tab" aria-selected="false" data-main-tab="CALCULATOR">
+          <span class="main-tab-ico" aria-hidden="true">⚖️</span>
+          <span>الحاسبة والميزان</span>
+        </button>
+        <button type="button" class="main-tab-btn" role="tab" aria-selected="false" data-main-tab="CURRENCY">
+          <span class="main-tab-ico" aria-hidden="true">💱</span>
+          <span>الصيرفة</span>
+        </button>
+      </nav>
+    </div>
+  </header>
 
   <main class="app-shell">
-    <!-- Top Header -->
-    <header class="top-header">
-      <div class="header-brand">
-        <div class="brand-crest" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
-            <path d="M14 2.5L25.5 14L14 25.5L2.5 14L14 2.5Z" stroke="currentColor" stroke-width="2" />
-            <path d="M14 7.8L20.2 14L14 20.2L7.8 14L14 7.8Z" fill="currentColor" opacity="0.82" />
-          </svg>
-        </div>
-        <div class="header-copy">
-          <h1>حاسبة الذهب والفضة</h1>
-          <p>تسعير البورصة العالمية المباشر • معايير السبائك والهامش السعري بتوقيت بغداد.</p>
-        </div>
-      </div>
-      <button type="button" id="resetPieceBtn" class="btn-outline-sm" title="تفريغ حقول القطعة">
-        <span>↺</span>
-        <span>تفريغ</span>
-      </button>
-    </header>
-
-    <!-- Quick-Jump Access Bar -->
-    <nav class="quick-jump-bar" aria-label="انتقال سريع لأقسام التطبيق">
-      <button type="button" class="quick-jump-btn active" data-jump="popular">
-        <span>★</span>
-        <span>الأسعار الشعبية</span>
-      </button>
-      <button type="button" class="quick-jump-btn" data-jump="hub-piece">
-        <span>⚖️</span>
-        <span>حاسبة الأوزان</span>
-      </button>
-      <button type="button" class="quick-jump-btn" data-jump="market">
-        <span>📊</span>
-        <span>شارت TradingView</span>
-      </button>
-      <button type="button" class="quick-jump-btn" data-jump="saved">
-        <span>🔖</span>
-        <span>السجل المحفوظ</span>
-      </button>
-    </nav>
-
     <!-- iOS Install Hint Banner (shown only on Safari iPhone/iPad when not already installed) -->
     <section id="iosInstallBanner" class="ios-install-banner hidden" aria-live="polite">
       <div class="ios-install-text">
@@ -72,480 +93,570 @@
       <button type="button" id="dismissIosHintBtn" class="btn-close-mini" aria-label="إغلاق التلميح">✕</button>
     </section>
 
-    <div class="layout-grid">
-      <div class="col-pane">
-        <!-- Live Sync Banner -->
-        <section class="card sync-card" aria-label="حالة الاتصال والتحديث المباشر">
-          <div class="sync-status-row">
-            <div class="sync-status-left">
-              <span id="statusDot" class="status-dot loading"></span>
-              <span id="statusMessage" class="status-text">جارٍ جلب أسعار البورصة...</span>
+    <!-- TAB 1: Global Exchange (TradingView + Live Sync + Popular Karats) -->
+    <section id="tabViewExchange" class="tab-view" aria-label="مؤشر الأسعار للبورصة العالمية">
+      <div class="layout-grid">
+        <div class="col-pane">
+          <!-- Popular Karats Spotlight Card -->
+          <section id="popularKaratsCard" class="card royal-frame popular-spotlight-card" aria-label="الأسعار الأكثر شعبية">
+            <div class="panel-header-row wrap">
+              <div>
+                <h2 id="popularTitle" class="section-heading">أسعار الذهب الأكثر شعبية</h2>
+                <p class="tiny-muted">اضغط على أي عيار للانتقال إلى حاسبة الأوزان وتسعيره فوراً.</p>
+              </div>
+              <button type="button" id="popularToHubBtn" class="btn-pill neutral">⚖️ افتح الحاسبة</button>
             </div>
-            <span id="networkBadge" class="network-badge">متصل</span>
-          </div>
+            <div id="popularFlagshipGrid" class="popular-grid-flagship"></div>
+            <div id="popularSecondaryGrid" class="popular-grid-secondary"></div>
+          </section>
+        </div>
 
-          <div class="sync-controls-row">
-            <div class="segmented-mini" role="group" aria-label="سرعة التحديث">
-              <button type="button" class="poll-btn" data-poll="1">1ث</button>
-              <button type="button" class="poll-btn active" data-poll="2">2ث</button>
-              <button type="button" class="poll-btn" data-poll="5">5ث</button>
+        <div class="col-pane col-pane-chart">
+          <!-- TradingView Interactive Chart + Merged Sync + OHLC + Popular Timeframes -->
+          <section id="tradingViewCard" class="card royal-frame tv-card" aria-label="شارت TradingView وقراءة OHLC">
+            <div class="tv-header">
+              <div class="tv-header-left">
+                <h2 id="tvTitle" class="card-subtitle">شارت الذهب المباشر — TradingView</h2>
+                <div class="tv-badges-row">
+                  <span id="tvSymbolBadge" class="tv-symbol-pill mono ltr">OANDA:XAUUSD</span>
+                  <span id="marketOpenBadge" class="market-badge open">السوق مفتوح</span>
+                  <span id="baghdadClock" class="tiny-muted mono">—</span>
+                </div>
+              </div>
+              <div class="tv-header-actions">
+                <a id="tvExternalLink" class="tv-icon-btn" href="https://www.tradingview.com/chart/?symbol=OANDA%3AXAUUSD" target="_blank" rel="noopener noreferrer" title="فتح الشارت في TradingView">
+                  <span>↗</span>
+                  <span>TradingView</span>
+                </a>
+                <button type="button" id="tvFullscreenBtn" class="tv-icon-btn" title="عرض الشارت بملء الشاشة">
+                  <span>⛶</span>
+                  <span>ملء الشاشة</span>
+                </button>
+              </div>
             </div>
 
-            <div class="sync-actions-right">
-              <button type="button" id="toggleAutoSyncBtn" class="btn-pill active">تلقائي: مفعّل</button>
-              <button type="button" id="manualRefreshBtn" class="btn-pill neutral">
-                <span id="refreshIcon" class="spin-icon">↻</span>
-                <span>تحديث</span>
+            <!-- Merged Live Sync & Connection Strip (no seconds selector, no duplicate badges/tickers) -->
+            <div class="inner-box tv-sync-merged" aria-label="حالة البث والتحديث">
+              <div class="tv-sync-top-row">
+                <div class="tv-sync-info">
+                  <div class="sync-status-left">
+                    <span id="statusDot" class="status-dot loading"></span>
+                    <span id="statusMessage" class="status-text">جارٍ الاتصال ببورصة TradingView...</span>
+                    <span id="networkBadge" class="network-badge">متصل</span>
+                  </div>
+                  <span id="lastSyncFooter" class="tiny-muted">آخر تحديث: بانتظار الاتصال الأول</span>
+                </div>
+                <div class="sync-actions-right">
+                  <button type="button" id="toggleAutoSyncBtn" class="btn-pill active">تلقائي: مفعّل</button>
+                  <button type="button" id="manualRefreshBtn" class="btn-pill neutral" title="تحديث الأسعار والشارت">
+                    <span id="refreshIcon" class="spin-icon">↻</span>
+                    <span>تحديث</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="cacheBanner" class="cache-banner hidden">
+                <div class="cache-top">
+                  <strong id="cacheTitle">آخر أسعار مخزّنة من الإنترنت</strong>
+                  <span id="cacheAgeText" class="accent-text"></span>
+                </div>
+                <div class="cache-bottom">
+                  <div>
+                    <div id="cacheTimeText" class="small-text"></div>
+                    <div id="cacheSourceText" class="tiny-muted"></div>
+                  </div>
+                  <button type="button" id="restoreCacheBtn" class="btn-accent-outline hidden">استعادة الكاش</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="tv-spot-row">
+              <div class="tv-spot-vals">
+                <span class="tiny-bold accent-text">السعر الفوري (الأونصة):</span>
+                <span class="tv-spot-vals ltr">
+                  <span id="tvLiveSpotUsd" class="mono accent-highlight bold">—</span>
+                  <span id="tvLiveSpotIqd" class="mono small-iqd"></span>
+                </span>
+              </div>
+              <span id="sessionPhase" class="tiny-muted">—</span>
+            </div>
+
+            <!-- OHLC Live Readout Box -->
+            <div id="ohlcCard" class="inner-box ohlc-card">
+              <div class="ohlc-header">
+                <span id="ohlcTitle" class="tiny-bold accent-highlight">بيانات الشمعة OHLC • 15 دقيقة</span>
+                <div class="ohlc-right-meta">
+                  <span id="ohlcChangeBadge" class="ohlc-change-pill mono ltr hidden"></span>
+                </div>
+              </div>
+              <div class="ohlc-grid ltr">
+                <div class="ohlc-cell">
+                  <span class="ohlc-key">الافتتاح (O)</span>
+                  <span id="ohlcOpenUsd" class="mono ohlc-usd">—</span>
+                  <span id="ohlcOpenIqd" class="mono ohlc-iqd"></span>
+                </div>
+                <div class="ohlc-cell high-cell">
+                  <span class="ohlc-key delta-up">الأعلى (H)</span>
+                  <span id="ohlcHighUsd" class="mono ohlc-usd delta-up">—</span>
+                  <span id="ohlcHighIqd" class="mono ohlc-iqd"></span>
+                </div>
+                <div class="ohlc-cell low-cell">
+                  <span class="ohlc-key delta-down">الأدنى (L)</span>
+                  <span id="ohlcLowUsd" class="mono ohlc-usd delta-down">—</span>
+                  <span id="ohlcLowIqd" class="mono ohlc-iqd"></span>
+                </div>
+                <div class="ohlc-cell close-cell">
+                  <span class="ohlc-key accent-highlight">الإغلاق (C)</span>
+                  <span id="ohlcCloseUsd" class="mono ohlc-usd accent-highlight">—</span>
+                  <span id="ohlcCloseIqd" class="mono ohlc-iqd"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 8 Popular Timeframes -->
+            <div class="tv-tf-grid" role="group" aria-label="المدد الزمنية الشائعة للشارت">
+              <button type="button" class="tv-tf-btn" data-tf="M1">1د</button>
+              <button type="button" class="tv-tf-btn" data-tf="M5">5د</button>
+              <button type="button" class="tv-tf-btn active" data-tf="M15">15د</button>
+              <button type="button" class="tv-tf-btn" data-tf="H1">1س</button>
+              <button type="button" class="tv-tf-btn" data-tf="H4">4س</button>
+              <button type="button" class="tv-tf-btn" data-tf="D1">يومي</button>
+              <button type="button" class="tv-tf-btn" data-tf="W1">أسبوعي</button>
+              <button type="button" class="tv-tf-btn" data-tf="MO1">شهري</button>
+            </div>
+
+            <!-- Embedded TradingView Widget Container -->
+            <div class="tv-widget-box ltr">
+              <div id="tv_chart_container" class="tv-chart-mount"></div>
+              <div id="tvOfflineOverlay" class="tv-offline-overlay hidden">
+                <strong id="tvOverlayTitle" class="accent-highlight">شارت TradingView غير متاح بدون إنترنت</strong>
+                <span id="tvOverlayDesc">تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.</span>
+                <button type="button" id="tvRetryBtn" class="btn-accent-outline hidden">إعادة تحميل الشارت ↻</button>
+              </div>
+            </div>
+            <div id="ohlcSourceNote" class="tiny-muted"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Gold & Silver Calculator + Precision Scale (Separated by Metal Identity) -->
+    <section id="tabViewCalculator" class="tab-view hidden" aria-label="الحاسبة والميزان للذهب والفضة">
+      <div id="metalIdentityBanner" class="metal-identity-banner royal-frame">
+        <strong id="metalIdentityTitle" class="accent-highlight">قسم الذهب والسبائك (XAU)</strong>
+        <span id="metalIdentityDesc" class="tiny-muted">عيارات 24 • 22 • 21 • 18 • 9 والمثقال العراقي</span>
+      </div>
+
+      <div class="layout-grid">
+        <div class="col-pane">
+          <!-- Unified Weight, Price & Rates Hub -->
+          <section id="calcHubCard" class="card royal-frame calc-hub-card" aria-label="المركز الموحّد لحساب الأوزان والأسعار">
+            <div class="panel-header-row wrap">
+              <div>
+                <h2 class="section-heading">مركز حساب الأوزان وأسعار المعادن</h2>
+                <p class="tiny-muted">حاسبة القطعة والمصنعية والهامش، الميزان، الميزانية، وجدول العيارات.</p>
+              </div>
+            </div>
+
+            <!-- Always-Visible Compact Live Reference Strip -->
+            <button type="button" id="hubRefStripBtn" class="hub-ref-strip" title="تعديل الأونصة أو سعر الصرف">
+              <div class="hub-ref-item">
+                <span class="tiny-text tiny-muted">أونصة <span id="hubRefMetalName">الذهب</span></span>
+                <span id="hubRefOzUsd" class="mono tiny-bold accent-highlight ltr">—</span>
+              </div>
+              <div class="hub-ref-sep" aria-hidden="true"></div>
+              <div class="hub-ref-item">
+                <span class="tiny-text tiny-muted">صرف الدولار</span>
+                <span id="hubRefFxIqd" class="mono tiny-bold accent-text ltr">—</span>
+              </div>
+              <div class="hub-ref-sep" aria-hidden="true"></div>
+              <div class="hub-ref-item">
+                <span class="tiny-text tiny-muted">ذهب/فضة</span>
+                <span id="hubRefRatio" class="mono tiny-bold ltr">—</span>
+              </div>
+              <span class="hub-ref-edit tiny-text accent-highlight">الأونصة ✎</span>
+            </button>
+
+            <!-- 4 Unified Hub Tabs -->
+            <div class="hub-tabs-row" role="tablist" aria-label="أقسام مركز الحساب">
+              <button type="button" class="hub-tab-btn active" role="tab" aria-selected="true" data-hub-tab="PIECE">⚖️ القطعة</button>
+              <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="BUDGET">💵 بالميزانية</button>
+              <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="TABLE">📊 العيارات</button>
+              <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="RATES">🪙 الأونصة</button>
+            </div>
+
+            <!-- Panel 1: Piece Calculator + Simultaneous 5-Unit Converter -->
+            <div id="hubPanelPiece" class="hub-panel">
+              <div class="piece-panel-head">
+                <h3 id="pieceTitle" class="card-subtitle accent-highlight">قيمة قطعة ذهب</h3>
+                <span class="tiny-muted">حساب فوري ومباشر</span>
+              </div>
+
+              <div class="field-block">
+                <span id="pieceGradeLabel" class="muted-label">العيار</span>
+                <div id="pieceGradePills" class="grade-pills-row" role="group" aria-label="اختيار العيار أو النقاوة"></div>
+              </div>
+
+              <div class="field-block">
+                <label for="weightInput" class="muted-label">الوزن والوحدة</label>
+                <div class="input-group ltr">
+                  <select id="weightUnitSelect" class="unit-select" aria-label="وحدة الوزن">
+                    <option value="GRAM">غرام (g)</option>
+                    <option value="MITHQAL">مثقال عراقي (5 غ)</option>
+                    <option value="TROY_OZ">أونصة تروية (oz)</option>
+                    <option value="TOLA">تولة (11.664 غ)</option>
+                    <option value="KILOGRAM">كيلوغرام (kg)</option>
+                  </select>
+                  <input id="weightInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" />
+                </div>
+              </div>
+
+              <div id="weightChipsRow" class="chips-wrap"></div>
+
+              <!-- Simultaneous 5-Unit Converter Strip -->
+              <div id="unitEquivalentsStrip" class="unit-eq-strip hidden">
+                <div class="tiny-text accent-text bold">محوّل الأوزان الفوري (المعادل بكل الوحدات)</div>
+                <div id="unitEquivalentsGrid" class="unit-eq-grid ltr"></div>
+              </div>
+
+              <div class="royal-rosette-divider" aria-hidden="true">
+                <span class="royal-rosette-emblem">✦</span>
+              </div>
+
+              <!-- Unified Workmanship (Making Fee) & Jeweler Buy/Sell Margin Box -->
+              <div id="unifiedJewelerBox" class="inner-box jeweler-unified-box">
+                <div class="field-block">
+                  <span class="accent-highlight tiny-bold">وحدة المصنعية والصياغة وهامش الصائغ</span>
+                  <span class="tiny-muted">توحيد أجور الصياغة مع هامش البيع والشراء لحساب Ask و Bid وعائد الصائغ</span>
+                </div>
+
+                <div class="field-block">
+                  <span class="muted-label">1) أجور المصنعية / الصياغة</span>
+                  <div class="making-row">
+                    <select id="makingTypeSelect" class="full-select" aria-label="نوع المصنعية">
+                      <option value="PER_GRAM">لكل غرام</option>
+                      <option value="TOTAL">شامل</option>
+                    </select>
+                    <div class="input-group ltr">
+                      <select id="makingCurrencySelect" class="unit-select" aria-label="عملة المصنعية">
+                        <option value="USD">$</option>
+                        <option value="IQD">د.ع</option>
+                      </select>
+                      <input id="makingFeeInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" aria-label="أجور المصنعية" />
+                    </div>
+                  </div>
+                </div>
+
+                <hr class="divider-soft" />
+
+                <div class="field-block">
+                  <div class="panel-header-row">
+                    <span class="muted-label">2) هامش البيع والشراء للصائغ (السبريد)</span>
+                    <span id="spreadModeShort" class="accent-highlight tiny-bold">%</span>
+                  </div>
+                  <div class="spread-mode-toggle" role="group" aria-label="صيغة الهامش السعري">
+                    <button type="button" id="spreadModePercentBtn" class="spread-mode-btn active" data-spread-mode="PERCENT">نسبة مئوية (%)</button>
+                    <button type="button" id="spreadModeAmountBtn" class="spread-mode-btn" data-spread-mode="AMOUNT">مبلغ رقمي ($ / د.ع)</button>
+                  </div>
+                  <div id="spreadInputLayout" class="spread-input-layout">
+                    <select id="spreadScopeSelect" class="full-select hidden" aria-label="نطاق السبريد">
+                      <option value="PER_GRAM">لكل غرام</option>
+                      <option value="TOTAL">شامل</option>
+                    </select>
+                    <div class="input-group ltr">
+                      <span id="spreadPercentPrefix" class="input-prefix">%</span>
+                      <select id="spreadCurrencySelect" class="unit-select hidden" aria-label="عملة السبريد">
+                        <option value="USD">$</option>
+                        <option value="IQD">د.ع</option>
+                      </select>
+                      <input id="spreadInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" aria-label="قيمة الهامش السعري السبريد" />
+                    </div>
+                  </div>
+                </div>
+
+                <div id="jewelerMarkupSummary" class="jeweler-summary-strip hidden">
+                  <div class="breakdown-row">
+                    <span class="tiny-muted">مجموع المصنعية + هامش الصائغ:</span>
+                    <span id="jewelerMarkupVal" class="mono tiny-bold accent-highlight ltr">—</span>
+                  </div>
+                  <div id="roundTripDiffRow" class="breakdown-row hidden">
+                    <span class="tiny-muted">فارق البيع والاسترداد (Ask - Bid):</span>
+                    <span id="roundTripDiffVal" class="mono tiny-bold delta-up ltr">—</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stages-grid">
+                <div class="stage-box">
+                  <div class="tiny-muted">السعر قبل المصنعية (خام)</div>
+                  <div id="stagePreUsd" class="mono bold ltr">—</div>
+                  <div id="stagePreIqd" class="tiny-muted ltr"></div>
+                </div>
+                <div class="stage-box">
+                  <div class="tiny-muted">بعد المصنعية</div>
+                  <div id="stagePostUsd" class="mono bold ltr">—</div>
+                  <div id="stagePostIqd" class="tiny-muted ltr"></div>
+                </div>
+              </div>
+
+              <div id="spreadBidAskGrid" class="stages-grid hidden">
+                <div class="stage-box ask-box">
+                  <div class="tiny-muted">سعر الشراء + السبريد (Ask)</div>
+                  <div id="stageAskUsd" class="mono bold delta-up ltr">—</div>
+                  <div id="stageAskIqd" class="tiny-muted ltr"></div>
+                </div>
+                <div class="stage-box bid-box">
+                  <div class="tiny-muted">سعر البيع / الاسترداد (Bid)</div>
+                  <div id="stageBidUsd" class="mono bold delta-down ltr">—</div>
+                  <div id="stageBidIqd" class="tiny-muted ltr"></div>
+                </div>
+              </div>
+
+              <div class="total-hero">
+                <div id="totalLabel" class="accent-text bold">السعر الإجمالي</div>
+                <div id="totalUsd" class="total-usd mono accent-highlight ltr">$—</div>
+                <div id="totalIqd" class="total-iqd"></div>
+                <div id="breakdownDetails" class="breakdown-details hidden"></div>
+              </div>
+
+              <div class="actions-row">
+                <button type="button" id="copyInvoiceBtn" class="btn-action primary" disabled>نسخ</button>
+                <button type="button" id="saveValuationBtn" class="btn-action" disabled>حفظ</button>
+                <button type="button" id="shareInvoiceBtn" class="btn-action" disabled>مشاركة</button>
+              </div>
+            </div>
+
+            <!-- Panel 2: Reverse Budget Calculator -->
+            <div id="hubPanelBudget" class="hub-panel hidden">
+              <h3 class="card-subtitle accent-highlight">حاسبة الوزن بالميزانية (كم تشتري بمبلغك؟)</h3>
+              <p id="budgetHint" class="tiny-muted"></p>
+              <div class="input-group ltr">
+                <select id="budgetCurrencySelect" class="unit-select" aria-label="عملة الميزانية">
+                  <option value="IQD">د.ع</option>
+                  <option value="USD">$</option>
+                </select>
+                <input id="budgetInput" type="text" inputmode="decimal" class="text-field mono" placeholder="1000000" aria-label="الميزانية" />
+              </div>
+              <div id="budgetPresetsRow" class="chips-wrap" aria-label="مبالغ سريعة"></div>
+              <div id="budgetWarning" class="warning-text hidden"></div>
+              <div id="budgetEqUsd" class="tiny-bold accent-text hidden"></div>
+              <div id="budgetTilesGrid" class="budget-tiles hidden">
+                <div class="stage-box">
+                  <div class="tiny-muted">بالغرام</div>
+                  <div id="budgetGrams" class="accent-highlight bold">—</div>
+                </div>
+                <div class="stage-box">
+                  <div class="tiny-muted">بالمثقال العراقي</div>
+                  <div id="budgetMithqals" class="accent-highlight bold">—</div>
+                </div>
+                <div class="stage-box">
+                  <div class="tiny-muted">بالأونصة</div>
+                  <div id="budgetOunces" class="accent-highlight bold">—</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Gram Rates Table (5 Karats / Purities Only) -->
+            <div id="hubPanelTable" class="hub-panel hidden">
+              <h3 id="tableTitle" class="card-subtitle accent-highlight">سعر الغرام لكل عيار</h3>
+              <p id="tableHint" class="tiny-muted">عيارات الذهب المعتمدة (24، 22، 21، 18، 9) بالدولار والدينار العراقي.</p>
+              <div class="rates-table-wrap">
+                <table class="rates-table">
+                  <thead>
+                    <tr>
+                      <th id="gradeColHeader">العيار</th>
+                      <th>النقاء</th>
+                      <th>دولار للغرام</th>
+                      <th id="iqdColHeader">دينار للغرام</th>
+                    </tr>
+                  </thead>
+                  <tbody id="gramTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Panel 4: Ingot Ounce Card + Link to Currency Tab -->
+            <div id="hubPanelRates" class="hub-panel hidden">
+              <div class="ingot-section">
+                <div class="ingot-header">
+                  <span id="ozLabel" class="muted-label">سعر أونصة الذهب بالدولار</span>
+                  <span id="ozBadge" class="accent-pill">مباشر (2ث)</span>
+                </div>
+                <div class="ingot-card ltr">
+                  <div class="ingot-sheen" aria-hidden="true"></div>
+                  <div class="ingot-stamps">
+                    <span id="ingotStamp" class="mono">◆ AU 999.9 FINE GOLD</span>
+                    <span class="mono">LBMA • 1 TROY OZ ◆</span>
+                  </div>
+                  <div class="ingot-input-row">
+                    <div class="ingot-currency">$</div>
+                    <input id="ozInput" type="text" inputmode="decimal" class="ingot-field mono" placeholder="0.00" aria-label="سعر الأونصة بالدولار" />
+                  </div>
+                  <div class="ingot-footer">
+                    <span id="ozIqdFooter" class="mono bold">أدخل سعر الصرف للعرض بالدينار</span>
+                    <span>الأونصة بالدينار</span>
+                  </div>
+                </div>
+                <div id="ingotBidAskStrip" class="ingot-bid-ask-strip hidden">
+                  <div class="ingot-quote-col">
+                    <div class="tiny-text tiny-muted">شراء بالسبريد (Ask)</div>
+                    <div id="ozAskUsd" class="mono tiny-bold delta-up ltr">—</div>
+                    <div id="ozAskIqd" class="mono tiny-text tiny-muted ltr"></div>
+                  </div>
+                  <div class="ingot-quote-col">
+                    <div class="tiny-text tiny-muted">وسطي فوري (Spot)</div>
+                    <div id="ozSpotUsd" class="mono tiny-bold accent-highlight ltr">—</div>
+                    <div id="ozSpotIqd" class="mono tiny-text tiny-muted ltr"></div>
+                  </div>
+                  <div class="ingot-quote-col">
+                    <div class="tiny-text tiny-muted">استرداد / بيع (Bid)</div>
+                    <div id="ozBidUsd" class="mono tiny-bold delta-down ltr">—</div>
+                    <div id="ozBidIqd" class="mono tiny-text tiny-muted ltr"></div>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" id="ratesToCurrencyBtn" class="btn-action primary">
+                💱 فتح قسم الصيرفة العالمية والمحلية (الدولار والدينار)
               </button>
             </div>
-          </div>
+          </section>
+        </div>
 
-          <div id="cacheBanner" class="cache-banner hidden">
-            <div class="cache-top">
-              <strong id="cacheTitle">آخر أسعار مخزّنة من الإنترنت</strong>
-              <span id="cacheAgeText" class="accent-text"></span>
+        <div class="col-pane">
+          <!-- Saved Valuations -->
+          <section id="savedCard" class="card royal-frame hidden">
+            <div class="saved-header">
+              <h2 id="savedTitle" class="card-subtitle">سجل التسعيرات المحفوظة (0)</h2>
+              <button type="button" id="clearSavedBtn" class="btn-danger-sm">مسح الكل</button>
             </div>
-            <div class="cache-bottom">
-              <div>
-                <div id="cacheTimeText" class="small-text"></div>
-                <div id="cacheSourceText" class="tiny-muted"></div>
-              </div>
-              <button type="button" id="restoreCacheBtn" class="btn-accent-outline hidden">استعادة الكاش</button>
-            </div>
-          </div>
+            <div id="savedList" class="saved-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
 
-          <hr class="divider" />
-
-          <div class="sync-footer-row">
-            <span id="lastSyncFooter" class="tiny-muted">آخر تحديث: بانتظار الاتصال الأول</span>
-            <div class="live-tickers ltr">
-              <span id="tickerXau" class="mono ticker-pill">XAU: —</span>
-              <span id="tickerXag" class="mono ticker-pill">XAG: —</span>
-            </div>
-          </div>
-        </section>
-
-        <!-- Metal Switcher Tabs -->
-        <nav class="metal-switcher" aria-label="اختيار المعدن">
-          <button type="button" id="tabGold" class="metal-tab active" data-metal="GOLD">
-            <span class="metal-dot gold"></span>
-            <span>الذهب (Gold)</span>
-          </button>
-          <button type="button" id="tabSilver" class="metal-tab" data-metal="SILVER">
-            <span class="metal-dot silver"></span>
-            <span>الفضة (Silver)</span>
-          </button>
-        </nav>
-
-        <!-- Popular Karats Spotlight Card (Front of App) -->
-        <section id="popularKaratsCard" class="card popular-spotlight-card" aria-label="الأسعار الأكثر شعبية">
+    <!-- TAB 3: Dedicated Global & Local Currency Exchange -->
+    <section id="tabViewCurrency" class="tab-view hidden" aria-label="الصيرفة العالمية والمحلية للدينار والدولار">
+      <div class="currency-grid">
+        <!-- FX Benchmark Overview + Interactive Rate Card -->
+        <section class="card royal-frame">
           <div class="panel-header-row wrap">
             <div>
-              <h2 id="popularTitle" class="section-heading">أسعار الذهب الأكثر شعبية</h2>
-              <p class="tiny-muted">اضغط على أي عيار لتحديده فوراً في حاسبة الأوزان.</p>
+              <h2 class="section-heading">الصيرفة العالمية والمحلية (الدولار والدينار)</h2>
+              <p class="tiny-muted">متابعة بورصة الكفاح المحلية، السعر الرسمي CBI، ومؤشر الفوركس العالمي USD/IQD.</p>
             </div>
-            <button type="button" id="popularToHubBtn" class="btn-pill neutral">⚖️ افتح الحاسبة</button>
+            <span id="fxBadge" class="accent-pill">السوق المحلي</span>
           </div>
-          <div id="popularFlagshipGrid" class="popular-grid-flagship"></div>
-          <div id="popularSecondaryGrid" class="popular-grid-secondary"></div>
-        </section>
 
-        <!-- TradingView Interactive Chart + OHLC + Popular Timeframes -->
-        <section id="tradingViewCard" class="card tv-card" aria-label="شارت TradingView وقراءة OHLC">
-          <div class="tv-header">
-            <div class="tv-header-left">
-              <h2 id="tvTitle" class="card-subtitle">شارت الذهب المباشر — TradingView</h2>
-              <div class="tv-badges-row">
-                <span id="tvSymbolBadge" class="tv-symbol-pill mono ltr">OANDA:XAUUSD</span>
-                <span id="marketOpenBadge" class="market-badge open">السوق مفتوح</span>
-                <span id="baghdadClock" class="tiny-muted mono">—</span>
-              </div>
-            </div>
-            <button type="button" id="tvFullscreenBtn" class="tv-icon-btn" title="عرض الشارت بملء الشاشة">
-              <span>⛶</span>
-              <span>ملء الشاشة</span>
+          <div class="fx-benchmarks-grid" role="group" aria-label="مؤشرات الصرف المرجعية">
+            <button type="button" class="fx-benchmark-card active" data-fx-quick="MARKET">
+              <span class="tiny-text tiny-muted">السوق / الكفاح</span>
+              <span class="fx-benchmark-rate mono ltr">1,671 د.ع</span>
+              <span class="tiny-text tiny-muted mono ltr">100$ = 167,100 د.ع</span>
+            </button>
+            <button type="button" class="fx-benchmark-card" data-fx-quick="FX_API">
+              <span class="tiny-text tiny-muted">الفوركس العالمي</span>
+              <span id="fxBenchApiVal" class="fx-benchmark-rate mono ltr">مباشر...</span>
+              <span class="tiny-text tiny-muted mono ltr">USD / IQD</span>
+            </button>
+            <button type="button" class="fx-benchmark-card" data-fx-quick="OFFICIAL">
+              <span class="tiny-text tiny-muted">الرسمي CBI</span>
+              <span class="fx-benchmark-rate mono ltr">1,510 د.ع</span>
+              <span class="tiny-text tiny-muted mono ltr">100$ = 151,000 د.ع</span>
             </button>
           </div>
 
-          <div class="tv-spot-row">
-            <div class="tv-spot-vals">
-              <span class="tiny-bold accent-text">السعر الفوري:</span>
-              <span class="tv-spot-vals ltr">
-                <span id="tvLiveSpotUsd" class="mono accent-highlight bold">—</span>
-                <span id="tvLiveSpotIqd" class="mono small-iqd"></span>
-              </span>
-            </div>
-            <span id="sessionPhase" class="tiny-muted">—</span>
+          <div class="royal-rosette-divider" aria-hidden="true">
+            <span class="royal-rosette-emblem">⚜</span>
           </div>
 
-          <!-- OHLC Live Readout Box -->
-          <div id="ohlcCard" class="inner-box ohlc-card">
-            <div class="ohlc-header">
-              <span id="ohlcTitle" class="tiny-bold accent-highlight">بيانات الشمعة OHLC • 15 دقيقة</span>
-              <div class="ohlc-right-meta">
-                <span id="ohlcChangeBadge" class="ohlc-change-pill mono ltr hidden"></span>
-                <button type="button" id="refreshOhlcBtn" class="ohlc-refresh-mini" title="تحديث قراءة OHLC">↻</button>
-              </div>
+          <!-- Shared FX Control Card -->
+          <div class="field-block">
+            <div class="fx-header">
+              <span class="muted-label">سعر صرف الدولار بالدينار العراقي (مشترك في كل الحاسبات)</span>
             </div>
-            <div class="ohlc-grid ltr">
-              <div class="ohlc-cell">
-                <span class="ohlc-key">الافتتاح (O)</span>
-                <span id="ohlcOpenUsd" class="mono ohlc-usd">—</span>
-                <span id="ohlcOpenIqd" class="mono ohlc-iqd"></span>
-              </div>
-              <div class="ohlc-cell high-cell">
-                <span class="ohlc-key delta-up">الأعلى (H)</span>
-                <span id="ohlcHighUsd" class="mono ohlc-usd delta-up">—</span>
-                <span id="ohlcHighIqd" class="mono ohlc-iqd"></span>
-              </div>
-              <div class="ohlc-cell low-cell">
-                <span class="ohlc-key delta-down">الأدنى (L)</span>
-                <span id="ohlcLowUsd" class="mono ohlc-usd delta-down">—</span>
-                <span id="ohlcLowIqd" class="mono ohlc-iqd"></span>
-              </div>
-              <div class="ohlc-cell close-cell">
-                <span class="ohlc-key accent-highlight">الإغلاق (C)</span>
-                <span id="ohlcCloseUsd" class="mono ohlc-usd accent-highlight">—</span>
-                <span id="ohlcCloseIqd" class="mono ohlc-iqd"></span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 8 Popular Timeframes -->
-          <div class="tv-tf-grid" role="group" aria-label="المدد الزمنية الشائعة للشارت">
-            <button type="button" class="tv-tf-btn" data-tf="M1">1د</button>
-            <button type="button" class="tv-tf-btn" data-tf="M5">5د</button>
-            <button type="button" class="tv-tf-btn active" data-tf="M15">15د</button>
-            <button type="button" class="tv-tf-btn" data-tf="H1">1س</button>
-            <button type="button" class="tv-tf-btn" data-tf="H4">4س</button>
-            <button type="button" class="tv-tf-btn" data-tf="D1">يومي</button>
-            <button type="button" class="tv-tf-btn" data-tf="W1">أسبوعي</button>
-            <button type="button" class="tv-tf-btn" data-tf="MO1">شهري</button>
-          </div>
-
-          <!-- Embedded TradingView Widget Container -->
-          <div class="tv-widget-box ltr">
-            <div id="tv_chart_container" class="tv-chart-mount"></div>
-            <div id="tvOfflineOverlay" class="tv-offline-overlay hidden">
-              <strong id="tvOverlayTitle" class="accent-highlight">شارت TradingView غير متاح بدون إنترنت</strong>
-              <span id="tvOverlayDesc">تظهر آخر قراءة OHLC وأسعار الحاسبة من الذاكرة المحلية تلقائياً.</span>
-              <button type="button" id="tvRetryBtn" class="btn-accent-outline hidden">إعادة تحميل الشارت ↻</button>
-            </div>
-          </div>
-          <div id="ohlcSourceNote" class="tiny-muted"></div>
-        </section>
-      </div>
-
-      <div class="col-pane">
-        <!-- Unified Weight, Price & Rates Hub -->
-        <section id="calcHubCard" class="card calc-hub-card" aria-label="المركز الموحّد لحساب الأوزان والأسعار">
-          <div class="panel-header-row wrap">
-            <div>
-              <h2 class="section-heading">مركز حساب الأوزان والأسعار</h2>
-              <p class="tiny-muted">كل ما تحتاجه لتسعير القطع، تحويل الأوزان، جدول العيارات، والأونصة والصرف في مكان واحد.</p>
-            </div>
-          </div>
-
-          <!-- Always-Visible Compact Live Reference Strip (tap to open Ounce & FX tab) -->
-          <button type="button" id="hubRefStripBtn" class="hub-ref-strip" title="تعديل الأونصة وسعر الصرف">
-            <div class="hub-ref-item">
-              <span class="tiny-text tiny-muted">أونصة <span id="hubRefMetalName">الذهب</span></span>
-              <span id="hubRefOzUsd" class="mono tiny-bold accent-highlight ltr">—</span>
-            </div>
-            <div class="hub-ref-sep" aria-hidden="true"></div>
-            <div class="hub-ref-item">
-              <span class="tiny-text tiny-muted">صرف الدولار</span>
-              <span id="hubRefFxIqd" class="mono tiny-bold accent-text ltr">—</span>
-            </div>
-            <div class="hub-ref-sep" aria-hidden="true"></div>
-            <div class="hub-ref-item">
-              <span class="tiny-text tiny-muted">ذهب/فضة</span>
-              <span id="hubRefRatio" class="mono tiny-bold ltr">—</span>
-            </div>
-            <span class="hub-ref-edit tiny-text accent-highlight">تعديل ✎</span>
-          </button>
-
-          <!-- 4 Unified Hub Tabs -->
-          <div class="hub-tabs-row" role="tablist" aria-label="أقسام مركز الحساب">
-            <button type="button" class="hub-tab-btn active" role="tab" aria-selected="true" data-hub-tab="PIECE">⚖️ قطعة</button>
-            <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="BUDGET">💵 بالميزانية</button>
-            <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="TABLE">📊 جدول العيارات</button>
-            <button type="button" class="hub-tab-btn" role="tab" aria-selected="false" data-hub-tab="RATES">💱 الأونصة والصرف</button>
-          </div>
-
-          <!-- Panel 1: Piece Calculator + Simultaneous 5-Unit Converter -->
-          <div id="hubPanelPiece" class="hub-panel">
-            <div class="piece-panel-head">
-              <h3 id="pieceTitle" class="card-subtitle accent-highlight">قيمة قطعة ذهب</h3>
-              <span class="tiny-muted">بدون ضريبة • حساب فوري ومباشر</span>
-            </div>
-
-            <div class="field-block">
-              <span id="pieceGradeLabel" class="muted-label">العيار</span>
-              <div id="pieceGradePills" class="grade-pills-row" role="group" aria-label="اختيار العيار أو النقاوة"></div>
-            </div>
-
-            <div class="field-block">
-              <label for="weightInput" class="muted-label">الوزن والوحدة</label>
-              <div class="input-group ltr">
-                <select id="weightUnitSelect" class="unit-select" aria-label="وحدة الوزن">
-                  <option value="GRAM">غرام (g)</option>
-                  <option value="MITHQAL">مثقال عراقي (5 غ)</option>
-                  <option value="TROY_OZ">أونصة تروية (oz)</option>
-                  <option value="TOLA">تولة (11.664 غ)</option>
-                  <option value="KILOGRAM">كيلوغرام (kg)</option>
-                </select>
-                <input id="weightInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" />
-              </div>
-            </div>
-
-            <div id="weightChipsRow" class="chips-wrap"></div>
-
-            <!-- Simultaneous 5-Unit Converter Strip -->
-            <div id="unitEquivalentsStrip" class="unit-eq-strip hidden">
-              <div class="tiny-text accent-text bold">محوّل الأوزان الفوري (المعادل بكل الوحدات)</div>
-              <div id="unitEquivalentsGrid" class="unit-eq-grid ltr"></div>
-            </div>
-
-            <hr class="divider" />
-
-            <div class="field-block">
-              <span class="muted-label">أجور المصنعية / الصياغة</span>
-              <div class="making-row">
-                <select id="makingTypeSelect" class="full-select" aria-label="نوع المصنعية">
-                  <option value="PER_GRAM">لكل غرام</option>
-                  <option value="TOTAL">شامل</option>
-                </select>
-                <div class="input-group ltr">
-                  <select id="makingCurrencySelect" class="unit-select" aria-label="عملة المصنعية">
-                    <option value="USD">$</option>
-                    <option value="IQD">د.ع</option>
-                  </select>
-                  <input id="makingFeeInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" aria-label="أجور المصنعية" />
-                </div>
-              </div>
-            </div>
-
-            <!-- Spread (Buy/Sell Margin: % or Fixed USD/IQD) -->
-            <div class="inner-box spread-box">
-              <div class="panel-header-row">
-                <span class="accent-highlight tiny-bold">الهامش السعري: البيع والشراء (السبريد)</span>
-                <span id="spreadModeShort" class="tiny-muted">نسبة مئوية</span>
-              </div>
-              <div class="spread-mode-toggle" role="group" aria-label="صيغة الهامش السعري">
-                <button type="button" id="spreadModePercentBtn" class="spread-mode-btn active" data-spread-mode="PERCENT">نسبة مئوية (%)</button>
-                <button type="button" id="spreadModeAmountBtn" class="spread-mode-btn" data-spread-mode="AMOUNT">مبلغ رقمي ($ / د.ع)</button>
-              </div>
-              <div id="spreadInputLayout" class="spread-input-layout">
-                <select id="spreadScopeSelect" class="full-select hidden" aria-label="نطاق السبريد">
-                  <option value="PER_GRAM">لكل غرام</option>
-                  <option value="TOTAL">شامل</option>
-                </select>
-                <div class="input-group ltr">
-                  <span id="spreadPercentPrefix" class="input-prefix">%</span>
-                  <select id="spreadCurrencySelect" class="unit-select hidden" aria-label="عملة السبريد">
-                    <option value="USD">$</option>
-                    <option value="IQD">د.ع</option>
-                  </select>
-                  <input id="spreadInput" type="text" inputmode="decimal" class="text-field mono" placeholder="0" aria-label="قيمة الهامش السعري السبريد" />
-                </div>
-              </div>
-            </div>
-
-            <div class="stages-grid">
-              <div class="stage-box">
-                <div class="tiny-muted">السعر قبل المصنعية (خام)</div>
-                <div id="stagePreUsd" class="mono bold ltr">—</div>
-                <div id="stagePreIqd" class="tiny-muted ltr"></div>
-              </div>
-              <div class="stage-box">
-                <div class="tiny-muted">بعد المصنعية</div>
-                <div id="stagePostUsd" class="mono bold ltr">—</div>
-                <div id="stagePostIqd" class="tiny-muted ltr"></div>
-              </div>
-            </div>
-
-            <div id="spreadBidAskGrid" class="stages-grid hidden">
-              <div class="stage-box ask-box">
-                <div class="tiny-muted">سعر الشراء + السبريد (Ask)</div>
-                <div id="stageAskUsd" class="mono bold delta-up ltr">—</div>
-                <div id="stageAskIqd" class="tiny-muted ltr"></div>
-              </div>
-              <div class="stage-box bid-box">
-                <div class="tiny-muted">سعر البيع / الاسترداد (Bid)</div>
-                <div id="stageBidUsd" class="mono bold delta-down ltr">—</div>
-                <div id="stageBidIqd" class="tiny-muted ltr"></div>
-              </div>
-            </div>
-
-            <div class="total-hero">
-              <div id="totalLabel" class="accent-text bold">السعر الإجمالي</div>
-              <div id="totalUsd" class="total-usd mono accent-highlight ltr">$—</div>
-              <div id="totalIqd" class="total-iqd"></div>
-              <div id="breakdownDetails" class="breakdown-details hidden"></div>
-            </div>
-
-            <div class="actions-row">
-              <button type="button" id="copyInvoiceBtn" class="btn-action primary" disabled>نسخ</button>
-              <button type="button" id="saveValuationBtn" class="btn-action" disabled>حفظ</button>
-              <button type="button" id="shareInvoiceBtn" class="btn-action" disabled>مشاركة</button>
-            </div>
-          </div>
-
-          <!-- Panel 2: Reverse Budget Calculator -->
-          <div id="hubPanelBudget" class="hub-panel hidden">
-            <h3 class="card-subtitle accent-highlight">حاسبة الوزن بالميزانية (كم تشتري بمبلغك؟)</h3>
-            <p id="budgetHint" class="tiny-muted"></p>
-            <div class="input-group ltr">
-              <select id="budgetCurrencySelect" class="unit-select" aria-label="عملة الميزانية">
-                <option value="IQD">د.ع</option>
-                <option value="USD">$</option>
+            <div class="fx-source-row">
+              <select id="fxSourceSelect" class="full-select" aria-label="مصدر سعر الصرف">
+                <option value="MARKET">سعر السوق / البورصة (تقديري سوقي)</option>
+                <option value="FX_API">مؤشر الفوركس العالمي (USD/IQD)</option>
+                <option value="OFFICIAL">السعر الرسمي المرجعي (CBI)</option>
+                <option value="MANUAL">إدخال يدوي مخصص</option>
               </select>
-              <input id="budgetInput" type="text" inputmode="decimal" class="text-field mono" placeholder="1000000" aria-label="الميزانية" />
+              <button type="button" id="toggleFxAutoBtn" class="btn-pill active">صرف تلقائي</button>
             </div>
-            <div id="budgetPresetsRow" class="chips-wrap" aria-label="مبالغ سريعة"></div>
-            <div id="budgetWarning" class="warning-text hidden"></div>
-            <div id="budgetEqUsd" class="tiny-bold accent-text hidden"></div>
-            <div id="budgetTilesGrid" class="budget-tiles hidden">
-              <div class="stage-box">
-                <div class="tiny-muted">بالغرام</div>
-                <div id="budgetGrams" class="accent-highlight bold">—</div>
-              </div>
-              <div class="stage-box">
-                <div class="tiny-muted">بالمثقال العراقي</div>
-                <div id="budgetMithqals" class="accent-highlight bold">—</div>
-              </div>
-              <div class="stage-box">
-                <div class="tiny-muted">بالأونصة</div>
-                <div id="budgetOunces" class="accent-highlight bold">—</div>
-              </div>
+            <div class="input-group ltr">
+              <span class="input-prefix">د.ع</span>
+              <input id="fxInput" type="text" inputmode="decimal" class="text-field mono" placeholder="1671" aria-label="سعر صرف الدولار بالدينار" />
             </div>
-          </div>
-
-          <!-- Panel 3: Gram Rates Table (5 Karats / Purities Only) -->
-          <div id="hubPanelTable" class="hub-panel hidden">
-            <h3 id="tableTitle" class="card-subtitle accent-highlight">سعر الغرام لكل عيار</h3>
-            <p id="tableHint" class="tiny-muted">عيارات الذهب المعتمدة (24، 22، 21، 18، 9) بالدولار والدينار العراقي. اضغط على أي عيار لفتحه في الحاسبة.</p>
-            <div class="rates-table-wrap">
-              <table class="rates-table">
-                <thead>
-                  <tr>
-                    <th id="gradeColHeader">العيار</th>
-                    <th>النقاء</th>
-                    <th>دولار للغرام</th>
-                    <th id="iqdColHeader">دينار للغرام</th>
-                  </tr>
-                </thead>
-                <tbody id="gramTableBody"></tbody>
-              </table>
+            <div class="fx-pills-row">
+              <button type="button" id="fxMinus10" class="fx-pill">-10</button>
+              <button type="button" id="fxOfficialBtn" class="fx-pill">1510 (رسمي)</button>
+              <button type="button" id="fxMarketBtn" class="fx-pill active">1671 (سوق)</button>
+              <button type="button" id="fxPlus10" class="fx-pill">+10</button>
             </div>
-          </div>
-
-          <!-- Panel 4: Ingot Ounce + Shared FX + Gold/Silver Ratio -->
-          <div id="hubPanelRates" class="hub-panel hidden">
-            <!-- Ingot Ounce Card -->
-            <div class="ingot-section">
-              <div class="ingot-header">
-                <span id="ozLabel" class="muted-label">سعر أونصة الذهب بالدولار</span>
-                <span id="ozBadge" class="accent-pill">مباشر (2ث)</span>
+            <div class="fx-footer">
+              <div>
+                <div id="fxNote" class="tiny-muted">مرجع السوق الموازي وبورصة الكفاح (قابل للتعديل اليدوي)</div>
+                <div id="fxApiHint" class="tiny-muted accent-text hidden"></div>
               </div>
-              <div class="ingot-card ltr">
-                <div class="ingot-sheen" aria-hidden="true"></div>
-                <div class="ingot-stamps">
-                  <span id="ingotStamp" class="mono">◆ AU 999.9 FINE GOLD</span>
-                  <span class="mono">LBMA • 1 TROY OZ ◆</span>
-                </div>
-                <div class="ingot-input-row">
-                  <div class="ingot-currency">$</div>
-                  <input id="ozInput" type="text" inputmode="decimal" class="ingot-field mono" placeholder="0.00" aria-label="سعر الأونصة بالدولار" />
-                </div>
-                <div class="ingot-footer">
-                  <span id="ozIqdFooter" class="mono bold">أدخل سعر الصرف للعرض بالدينار</span>
-                  <span>الأونصة بالدينار</span>
-                </div>
-              </div>
-              <div id="ingotBidAskStrip" class="ingot-bid-ask-strip hidden">
-                <div class="ingot-quote-col">
-                  <div class="tiny-text tiny-muted">شراء بالسبريد (Ask)</div>
-                  <div id="ozAskUsd" class="mono tiny-bold delta-up ltr">—</div>
-                  <div id="ozAskIqd" class="mono tiny-iqd muted ltr"></div>
-                </div>
-                <div class="ingot-quote-col">
-                  <div class="tiny-text tiny-muted">وسطي فوري (Spot)</div>
-                  <div id="ozSpotUsd" class="mono tiny-bold accent-highlight ltr">—</div>
-                  <div id="ozSpotIqd" class="mono tiny-iqd muted ltr"></div>
-                </div>
-                <div class="ingot-quote-col">
-                  <div class="tiny-text tiny-muted">استرداد / بيع (Bid)</div>
-                  <div id="ozBidUsd" class="mono tiny-bold delta-down ltr">—</div>
-                  <div id="ozBidIqd" class="mono tiny-iqd muted ltr"></div>
-                </div>
-              </div>
-            </div>
-
-            <hr class="divider" />
-
-            <!-- Shared FX Section -->
-            <div class="field-block">
-              <div class="fx-header">
-                <span class="muted-label">سعر صرف الدولار بالدينار العراقي (مشترك)</span>
-                <span id="fxBadge" class="accent-pill">السوق المحلي</span>
-              </div>
-              <div class="fx-source-row">
-                <select id="fxSourceSelect" class="full-select" aria-label="مصدر سعر الصرف">
-                  <option value="MARKET">سعر السوق / البورصة (تقديري سوقي)</option>
-                  <option value="FX_API">مؤشر الفوركس العالمي (USD/IQD)</option>
-                  <option value="OFFICIAL">السعر الرسمي المرجعي (CBI)</option>
-                  <option value="MANUAL">إدخال يدوي مخصص</option>
-                </select>
-                <button type="button" id="toggleFxAutoBtn" class="btn-pill active">صرف تلقائي</button>
-              </div>
-              <div class="input-group ltr">
-                <span class="input-prefix">د.ع</span>
-                <input id="fxInput" type="text" inputmode="decimal" class="text-field mono" placeholder="1671" aria-label="سعر صرف الدولار بالدينار" />
-              </div>
-              <div class="fx-pills-row">
-                <button type="button" id="fxMinus10" class="fx-pill">-10</button>
-                <button type="button" id="fxOfficialBtn" class="fx-pill">1510 (رسمي)</button>
-                <button type="button" id="fxMarketBtn" class="fx-pill active">1671 (سوق)</button>
-                <button type="button" id="fxPlus10" class="fx-pill">+10</button>
-              </div>
-              <div class="fx-footer">
-                <div>
-                  <div id="fxNote" class="tiny-muted">مرجع السوق الموازي وبورصة الكفاح (قابل للتعديل اليدوي)</div>
-                  <div id="fxApiHint" class="tiny-muted accent-text hidden"></div>
-                </div>
-                <span id="fx100Usd" class="mono accent-highlight bold ltr">100$ = 167,100 د.ع</span>
-              </div>
-            </div>
-
-            <!-- Gold/Silver Ratio -->
-            <div id="ratioCard" class="inner-box hidden">
-              <div class="ratio-top">
-                <span class="muted-label">نسبة الذهب إلى الفضة (Gold/Silver Ratio)</span>
-                <span id="ratioValue" class="mono accent-highlight bold ltr">1 : —</span>
-              </div>
-              <hr class="divider-soft" />
-              <p id="ratioDesc" class="tiny-muted"></p>
+              <span id="fx100Usd" class="mono accent-highlight bold ltr">100$ = 167,100 د.ع</span>
             </div>
           </div>
         </section>
 
-        <!-- Saved Valuations -->
-        <section id="savedCard" class="card hidden">
-          <div class="saved-header">
-            <h2 id="savedTitle" class="card-subtitle">سجل التسعيرات المحفوظة (0)</h2>
-            <button type="button" id="clearSavedBtn" class="btn-danger-sm">مسح الكل</button>
+        <!-- Bidirectional $ <-> IQD Converter -->
+        <section class="card royal-frame currency-converter-card">
+          <div class="panel-header-row wrap">
+            <h2 class="card-subtitle accent-highlight">محوّل الدولار ↔ الدينار العراقي الفوري</h2>
+            <button type="button" id="convSwapBtn" class="btn-accent-outline">
+              <span>⇅</span>
+              <span id="convDirectionText" class="mono ltr">USD ← IQD</span>
+            </button>
           </div>
-          <div id="savedList" class="saved-list"></div>
+
+          <div class="input-group ltr">
+            <span id="convInputPrefix" class="input-prefix mono">$ USD</span>
+            <input id="convInput" type="text" inputmode="decimal" class="text-field mono" value="100" placeholder="100" aria-label="مبلغ التحويل" />
+          </div>
+
+          <div id="convChipsRow" class="chips-wrap" aria-label="مبالغ سريعة للتحويل"></div>
+
+          <div class="currency-output-box">
+            <div id="convOutputLabel" class="tiny-bold accent-text">المقابل بالدينار العراقي</div>
+            <div id="convOutputValue" class="currency-output-val mono ltr">—</div>
+            <div id="convCompareRows" class="currency-compare-rows"></div>
+          </div>
         </section>
 
-        <footer class="app-footer">
-          <p>نظام العمل المزدوج (Online + Offline): يتم تخزين آخر أسعار تم جلبها في ذاكرة المتصفح للعمل بدون إنترنت على الآيفون والأندرويد، مع التحديث التلقائي فور استعادة الاتصال.</p>
-          <p>نسخة تطبيق الويب (PWA 2.0) • الأسعار استرشادية وفق بيانات البورصة العالمية وسعر الصرف والسبريد المُدخل.</p>
-        </footer>
+        <!-- Global Bullion in IQD + Gold/Silver Ratio -->
+        <section class="card royal-frame">
+          <h2 class="card-subtitle accent-highlight">مرجع الأونصة العالمية بسعر الصرف الحالي</h2>
+          <div class="breakdown-row">
+            <span class="small-text">أونصة الذهب (XAU):</span>
+            <span id="fxGoldOzIqd" class="mono bold accent-highlight ltr">—</span>
+          </div>
+          <div class="breakdown-row">
+            <span class="small-text">أونصة الفضة (XAG):</span>
+            <span id="fxSilverOzIqd" class="mono bold ltr">—</span>
+          </div>
+
+          <div id="ratioCard" class="inner-box hidden">
+            <div class="ratio-top">
+              <span class="muted-label">نسبة الذهب إلى الفضة (Gold/Silver Ratio)</span>
+              <span id="ratioValue" class="mono accent-highlight bold ltr">1 : —</span>
+            </div>
+            <hr class="divider-soft" />
+            <p id="ratioDesc" class="tiny-muted"></p>
+          </div>
+        </section>
       </div>
-    </div>
+    </section>
+
+    <footer class="app-footer">
+      <p>نظام العمل المزدوج (Online + Offline): يتم تخزين آخر أسعار تم جلبها في ذاكرة المتصفح للعمل بدون إنترنت على الآيفون والأندرويد، مع التحديث التلقائي فور استعادة الاتصال.</p>
+      <p>نسخة تطبيق الويب (PWA 2.1) • الأسعار استرشادية وفق بيانات البورصة العالمية وسعر الصرف والهامش المُدخل.</p>
+    </footer>
   </main>
 
   <div id="tvFullscreenOverlay" class="tv-fullscreen-overlay hidden" role="dialog" aria-modal="true" aria-label="شارت TradingView بملء الشاشة">

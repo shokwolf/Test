@@ -143,11 +143,13 @@ fun IngotOunceInputCard(
 
   val ozAskUsd = when {
     parsedOz != null && userSpreadOzUsd > 0.0 -> (parsedOz + userSpreadOzUsd)
+    metalState.marketAskUsd != null && parsedOz != null -> maxOf(metalState.marketAskUsd, parsedOz)
     metalState.marketAskUsd != null -> metalState.marketAskUsd
     else -> null
   }
   val ozBidUsd = when {
     parsedOz != null && userSpreadOzUsd > 0.0 -> (parsedOz - userSpreadOzUsd).coerceAtLeast(0.0)
+    metalState.marketBidUsd != null && parsedOz != null -> minOf(metalState.marketBidUsd, parsedOz).coerceAtLeast(0.0)
     metalState.marketBidUsd != null -> metalState.marketBidUsd
     else -> null
   }
@@ -268,7 +270,7 @@ fun IngotOunceInputCard(
               decorationBox = { inner ->
                 if (ozInput.isEmpty()) {
                   Text(
-                    text = "0.00",
+                    text = if (metal == MetalType.SILVER) "0.000" else "0.00",
                     style = MaterialTheme.typography.displaySmall.copy(
                       fontFamily = MonoFontFamily,
                       fontSize = 30.sp,
@@ -364,14 +366,14 @@ private fun IngotQuoteCol(
   ) {
     Text(
       text = title,
-      style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
       color = palette.textMuted,
       textAlign = TextAlign.Center,
     )
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
       Text(
         text = usd,
-        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily, fontSize = 11.sp),
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily, fontSize = 12.sp),
         color = valueColor,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center,
@@ -379,7 +381,7 @@ private fun IngotQuoteCol(
       if (iqd.isNotEmpty()) {
         Text(
           text = iqd,
-          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 8.5.sp),
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
           color = palette.textMuted,
           textAlign = TextAlign.Center,
         )
@@ -889,7 +891,7 @@ fun PieceCalculatorCard(
               )
               Text(
                 text = pctLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 9.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 11.sp),
                 color = if (selected) palette.accent else palette.textMuted,
               )
             }
@@ -1032,13 +1034,13 @@ fun PieceCalculatorCard(
           .clip(RoundedCornerShape(12.dp))
           .background(palette.cardInner.copy(alpha = 0.85f))
           .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-          .padding(9.dp)
+          .padding(10.dp)
           .testTag("unit_equivalents_strip"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
           text = "تحويل الوزن الفوري بين جميع الوحدات",
-          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+          style = MaterialTheme.typography.labelSmall,
           color = palette.accent,
           fontWeight = FontWeight.Bold,
         )
@@ -1070,7 +1072,7 @@ fun PieceCalculatorCard(
               )
               Text(
                 text = eq.shortLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = if (activeUnit) palette.accent else palette.textMuted,
               )
             }
@@ -1079,17 +1081,48 @@ fun PieceCalculatorCard(
       }
     }
 
-    HorizontalDivider(color = palette.border)
+    RoyalRosetteDivider()
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      // Making Fee (Inline Pills + Dual Currency Input)
+    // Unified Workmanship (Making Fee) & Jeweler Buy/Sell Margin Panel
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(15.dp))
+        .background(palette.cardInner.copy(alpha = 0.84f))
+        .border(1.2.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(15.dp))
+        .royalCardFrame(palette, emphasized = false)
+        .padding(12.dp)
+        .testTag("unified_workmanship_margin_card"),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "وحدة المصنعية والصياغة وهامش الصائغ",
+            style = MaterialTheme.typography.titleSmall,
+            color = palette.accentHighlight,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "توحيد أجور الصياغة مع هامش البيع والشراء لحساب Ask و Bid وصافي عائد الصائغ",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textMuted,
+          )
+        }
+      }
+
+      // 1. Making Fee (Workmanship)
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(text = "أجور المصنعية / الصياغة", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+          Text(text = "1) أجور المصنعية / الصياغة", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
           Row(
             modifier = Modifier
               .clip(RoundedCornerShape(9.dp))
@@ -1202,31 +1235,25 @@ fun PieceCalculatorCard(
         }
       }
 
-      // Spread (Buy/Sell Margin: % or Fixed USD/IQD — zero DropdownMenu)
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(palette.cardInner.copy(alpha = 0.72f))
-          .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-          .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+      HorizontalDivider(color = palette.borderSoft)
+
+      // 2. Jeweler Buy/Sell Margin (Spread: % or Fixed USD/IQD)
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "الهامش السعري: البيع والشراء (السبريد)",
+            text = "2) هامش البيع والشراء للصائغ (السبريد)",
             style = MaterialTheme.typography.labelMedium,
-            color = palette.accentHighlight,
+            color = palette.textPrimary,
             fontWeight = FontWeight.Bold,
           )
           Text(
             text = metalState.spreadMode.shortLabel,
             style = MaterialTheme.typography.labelSmall,
-            color = palette.textMuted,
+            color = palette.accentHighlight,
           )
         }
 
@@ -1432,6 +1459,67 @@ fun PieceCalculatorCard(
                     }
                     inner()
                   },
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Unified Jeweler Markup & Round-Trip Summary Strip
+      if (breakdown.makingDetailText != null || breakdown.hasSpread) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .background(palette.surface.copy(alpha = 0.92f))
+            .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(11.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "مجموع المصنعية + هامش الصائغ:",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textMuted,
+            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              Text(
+                text = buildString {
+                  append(breakdown.jewelerMarkupUsdText)
+                  if (breakdown.jewelerMarkupPctText.isNotEmpty()) append(" (${breakdown.jewelerMarkupPctText})")
+                  if (breakdown.jewelerMarkupIqdText.isNotEmpty()) append(" • ${breakdown.jewelerMarkupIqdText}")
+                },
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                color = palette.accentHighlight,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+          if (breakdown.hasSpread) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "فارق البيع والاسترداد (Ask - Bid):",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textMuted,
+              )
+              CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                  text = buildString {
+                    append(breakdown.roundTripDiffUsdText)
+                    if (breakdown.roundTripDiffIqdText.isNotEmpty()) append(" • ${breakdown.roundTripDiffIqdText}")
+                  },
+                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                  color = TrendUp,
+                  fontWeight = FontWeight.Bold,
                 )
               }
             }
@@ -1857,7 +1945,7 @@ private fun BudgetResultTile(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(3.dp),
   ) {
-    Text(text = title, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textMuted)
+    Text(text = title, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
     Text(
       text = value,
       style = MaterialTheme.typography.labelMedium,
@@ -1945,7 +2033,7 @@ fun SavedValuationsCard(
           )
           Text(
             text = item.timestampFormatted,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall,
             color = palette.textMuted,
           )
         }
@@ -2174,11 +2262,12 @@ fun UnifiedCalculatorHubCard(
         ),
       )
       .border(
-        width = 1.3.dp,
-        brush = Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.68f), palette.border)),
+        width = 1.4.dp,
+        brush = Brush.verticalGradient(listOf(palette.accentHighlight.copy(alpha = 0.72f), palette.border)),
         shape = RoundedCornerShape(20.dp),
       )
-      .padding(13.dp)
+      .royalCardFrame(palette, emphasized = true)
+      .padding(14.dp)
       .testTag("unified_calculator_hub"),
     verticalArrangement = Arrangement.spacedBy(11.dp),
   ) {
@@ -2208,7 +2297,7 @@ fun UnifiedCalculatorHubCard(
           )
           Text(
             text = "تسعير القطع والتحويل، الميزانية، جدول العيارات، والأونصة وسعر الصرف في مكان واحد",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall,
             color = palette.textMuted,
           )
         }
@@ -2261,7 +2350,7 @@ fun UnifiedCalculatorHubCard(
         }
         Text(
           text = "سعر الأونصة المرجعي وسعر الصرف الحالي (${fxSource.badge})",
-          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+          style = MaterialTheme.typography.labelSmall,
           color = palette.textMuted,
         )
       }

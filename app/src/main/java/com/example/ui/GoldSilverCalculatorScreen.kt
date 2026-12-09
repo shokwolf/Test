@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -47,9 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -61,17 +59,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.domain.GoldSilverMath
 import com.example.domain.MarketTimeUtils
+import com.example.model.MainSectionTab
 import com.example.model.MetalType
 import com.example.ui.components.CalculatorHubTab
-import com.example.ui.components.LiveSyncBanner
-import com.example.ui.components.MetalSwitcherTabs
+import com.example.ui.components.DedicatedCurrencyExchangeContent
+import com.example.ui.components.MetalIdentityBanner
+import com.example.ui.components.PinnedRoyalMetalNavHeader
 import com.example.ui.components.PopularKaratsSpotlightCard
-import com.example.ui.components.QuickJumpBar
 import com.example.ui.components.SavedValuationsCard
 import com.example.ui.components.SplashScreenOverlay
 import com.example.ui.components.TopHeaderBar
 import com.example.ui.components.TradingViewChartCard
 import com.example.ui.components.UnifiedCalculatorHubCard
+import com.example.ui.components.royalLatticeBackground
 import com.example.ui.theme.GoldSilverTheme
 import com.example.ui.theme.LocalCalcPalette
 import com.example.viewmodel.GoldSilverViewModel
@@ -86,6 +86,7 @@ fun GoldSilverCalculatorScreen(
   val appState = uiState.appState
   val activeMetal = appState.activeMetal
   val metalState = if (activeMetal == MetalType.GOLD) appState.gold else appState.silver
+  val activeMainTab = appState.subTabFor(activeMetal)
 
   var showSplash by rememberSaveable { mutableStateOf(true) }
   var activeHubTab by rememberSaveable { mutableStateOf(CalculatorHubTab.PIECE) }
@@ -98,11 +99,13 @@ fun GoldSilverCalculatorScreen(
 
   if (isChartFullscreen) {
     BackHandler { isChartFullscreen = false }
+  } else if (activeMainTab != MainSectionTab.EXCHANGE) {
+    BackHandler { viewModel.selectSubTab(MainSectionTab.EXCHANGE) }
   }
 
   LaunchedEffect(uiState.isInitialized) {
     if (uiState.isInitialized) {
-      delay(1200L)
+      delay(320L)
       showSplash = false
     }
   }
@@ -127,6 +130,7 @@ fun GoldSilverCalculatorScreen(
   val fxRate = remember(appState.fxInput) { MarketTimeUtils.parsePositive(appState.fxInput) }
 
   val activeOhlcBar = if (activeMetal == MetalType.GOLD) uiState.goldOhlcBar else uiState.silverOhlcBar
+  val activeOhlcHistory = if (activeMetal == MetalType.GOLD) uiState.goldOhlcHistory else uiState.silverOhlcHistory
   val activeOhlcSource = if (activeMetal == MetalType.GOLD) uiState.goldOhlcSource else uiState.silverOhlcSource
   val ohlcUi = remember(
     activeOhlcBar,
@@ -236,51 +240,17 @@ fun GoldSilverCalculatorScreen(
           modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
-            .drawBehind {
-              drawCircle(
-                brush = Brush.radialGradient(
-                  colors = listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent),
-                  center = Offset(size.width * 0.5f, 0f),
-                  radius = size.width * 0.92f,
-                ),
-              )
-              drawCircle(
-                brush = Brush.radialGradient(
-                  colors = listOf(palette.accentHighlight.copy(alpha = 0.09f), Color.Transparent),
-                  center = Offset(size.width * 0.12f, size.height * 0.28f),
-                  radius = size.width * 0.65f,
-                ),
-              )
-              drawCircle(
-                brush = Brush.radialGradient(
-                  colors = listOf(palette.border.copy(alpha = 0.65f), Color.Transparent),
-                  center = Offset(size.width, size.height),
-                  radius = size.width * 0.85f,
-                ),
-              )
-              val lineColor = palette.accent.copy(alpha = 0.05f)
-              drawLine(
-                color = lineColor,
-                start = Offset(0f, size.height * 0.16f),
-                end = Offset(size.width, size.height * 0.04f),
-                strokeWidth = 1.dp.toPx(),
-              )
-              drawLine(
-                color = lineColor,
-                start = Offset(0f, size.height * 0.52f),
-                end = Offset(size.width, size.height * 0.40f),
-                strokeWidth = 1.dp.toPx(),
-              )
-            },
+            .royalLatticeBackground(palette),
         ) { innerPadding ->
           BoxWithConstraints(
             modifier = Modifier
               .fillMaxSize()
               .padding(innerPadding)
               .imePadding(),
-            contentAlignment = Alignment.TopCenter,
           ) {
             val isExpandedScreen = maxWidth >= 840.dp
+            val maxContentWidth = if (isExpandedScreen) 1200.dp else 600.dp
+            val horizPad = if (isExpandedScreen) 20.dp else 16.dp
 
             val onRestoreCacheClick = {
               if (viewModel.restoreCachedPrices()) {
@@ -324,278 +294,387 @@ fun GoldSilverCalculatorScreen(
               }
             }
 
-            if (isExpandedScreen) {
-              val leftScrollState = rememberScrollState()
-              val rightScrollState = rememberScrollState()
-
-              Row(
+            Column(modifier = Modifier.fillMaxSize()) {
+              // Fixed Pinned Top Chrome (Header + Fixed Primary Metal Tabs + 3 Sub-Tabs)
+              Box(
                 modifier = Modifier
-                  .fillMaxSize()
-                  .widthIn(max = 1200.dp)
-                  .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                  .fillMaxWidth()
+                  .background(palette.background.copy(alpha = 0.95f)),
+                contentAlignment = Alignment.TopCenter,
               ) {
                 Column(
                   modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(leftScrollState),
-                  verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .fillMaxWidth()
+                    .widthIn(max = maxContentWidth)
+                    .padding(horizontal = horizPad, vertical = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   TopHeaderBar(onResetPiece = onResetPieceClick)
-
-                  LiveSyncBanner(
-                    connectionMode = uiState.connectionMode,
-                    isOnline = uiState.isOnline,
-                    isFetchingNow = uiState.isFetchingNow,
-                    statusMessage = uiState.statusMessage,
-                    autoSync = appState.autoSync,
-                    pollSec = appState.pollSec,
-                    lastSyncTime = appState.lastSyncTime,
-                    cachedSnapshot = uiState.cachedSnapshot,
-                    cacheAgeText = uiState.cacheAgeText,
+                  PinnedRoyalMetalNavHeader(
                     activeMetal = activeMetal,
+                    activeSubTab = activeMainTab,
                     goldOz = goldOz,
                     silverOz = silverOz,
                     pulse = uiState.pricePulse,
-                    onSelectPollSec = viewModel::setPollSec,
-                    onToggleAutoSync = viewModel::toggleAutoSync,
-                    onManualRefresh = viewModel::manualRefresh,
-                    onRestoreCachedPrices = onRestoreCacheClick,
-                  )
-
-                  MetalSwitcherTabs(
-                    activeMetal = activeMetal,
                     onSelectMetal = viewModel::selectMetal,
+                    onSelectSubTab = viewModel::selectSubTab,
                   )
-
-                  PopularKaratsSpotlightCard(
-                    metal = activeMetal,
-                    items = popularKarats,
-                    selectedGradeVal = metalState.gradeVal,
-                    onSelectPopularKarat = { gradeVal ->
-                      viewModel.selectGradeFromTable(gradeVal)
-                      activeHubTab = CalculatorHubTab.PIECE
-                      scope.launch { rightScrollState.animateScrollTo(0) }
-                    },
-                  )
-
-                  TradingViewChartCard(
-                    activeMetal = activeMetal,
-                    chartTimeframe = appState.chartTimeframe,
-                    ohlc = ohlcUi,
-                    sessionInfo = uiState.sessionInfo,
-                    isOnline = uiState.isOnline,
-                    isFullscreen = false,
-                    onSelectTimeframe = viewModel::setChartTimeframe,
-                    onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
-                    onToggleFullscreen = { isChartFullscreen = true },
-                  )
-
-                  Spacer(Modifier.height(16.dp))
-                }
-
-                Column(
-                  modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rightScrollState),
-                  verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                  UnifiedCalculatorHubCard(
-                    activeTab = activeHubTab,
-                    onSelectTab = { activeHubTab = it },
-                    activeMetal = activeMetal,
-                    metalState = metalState,
-                    fxInput = appState.fxInput,
-                    fxSource = appState.fxSource,
-                    fxAuto = appState.fxAuto,
-                    fxRate = fxRate,
-                    fxApiRate = appState.fxApiRate,
-                    goldSilverRatio = goldSilverRatio,
-                    autoSync = appState.autoSync,
-                    isOnline = uiState.isOnline,
-                    pollSec = appState.pollSec,
-                    gramRows = gramRows,
-                    pieceBreakdown = pieceBreakdown,
-                    reverseBudgetResult = reverseBudgetResult,
-                    copiedFeedback = copiedFeedback,
-                    savedFeedback = savedFeedback,
-                    onOzChange = viewModel::onOzInputChange,
-                    onFxSourceChange = viewModel::onFxSourceChange,
-                    onToggleFxAuto = viewModel::toggleFxAuto,
-                    onFxInputChange = viewModel::onFxInputChange,
-                    onAdjustFxBy = viewModel::adjustFxBy,
-                    onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
-                    onSelectGradeFromTable = viewModel::selectGradeFromTable,
-                    onGradeChange = viewModel::onPieceGradeChange,
-                    onWeightChange = viewModel::onWeightInputChange,
-                    onWeightUnitChange = viewModel::onWeightUnitChange,
-                    onApplyChip = viewModel::applyWeightChip,
-                    onMakingFeeChange = viewModel::onMakingFeeChange,
-                    onMakingTypeChange = viewModel::onMakingTypeChange,
-                    onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
-                    onSpreadInputChange = viewModel::onSpreadInputChange,
-                    onSpreadModeChange = viewModel::onSpreadModeChange,
-                    onSpreadScopeChange = viewModel::onSpreadScopeChange,
-                    onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
-                    onCopyInvoice = onCopyInvoiceClick,
-                    onSaveValuation = onSaveValuationClick,
-                    onShareInvoice = onShareInvoiceClick,
-                    onBudgetChange = viewModel::onBudgetInputChange,
-                    onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
-                  )
-
-                  SavedValuationsCard(
-                    items = appState.savedValuations,
-                    onCopyItem = { item ->
-                      copyToClipboard(item.fullSummary)
-                      showToastMessage("تم نسخ التسعيرة المحفوظة إلى الحافظة ✓")
-                    },
-                    onDeleteItem = viewModel::deleteSavedValuation,
-                    onClearAll = viewModel::clearSavedValuations,
-                  )
-
-                  AppFooterNote(textColor = palette.textMuted)
-
-                  Spacer(Modifier.height(16.dp))
                 }
               }
-            } else {
-              val scrollState = rememberScrollState()
-              var popularY by remember { mutableFloatStateOf(0f) }
-              var hubY by remember { mutableFloatStateOf(0f) }
-              var chartY by remember { mutableFloatStateOf(0f) }
-              var savedY by remember { mutableFloatStateOf(0f) }
+              HorizontalDivider(color = palette.accent.copy(alpha = 0.25f))
 
-              Column(
+              // Scrollable Active Tab Content
+              Box(
                 modifier = Modifier
-                  .fillMaxWidth()
-                  .widthIn(max = 600.dp)
-                  .verticalScroll(scrollState)
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                  .weight(1f)
+                  .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
               ) {
-                TopHeaderBar(onResetPiece = onResetPieceClick)
+                when (activeMainTab) {
+                  MainSectionTab.EXCHANGE -> {
+                    if (isExpandedScreen) {
+                      val leftScrollState = rememberScrollState()
+                      val rightScrollState = rememberScrollState()
 
-                QuickJumpBar(
-                  onJumpPopular = { scope.launch { scrollState.animateScrollTo(popularY.toInt().coerceAtLeast(0)) } },
-                  onJumpHub = { scope.launch { scrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) } },
-                  onJumpMarket = { scope.launch { scrollState.animateScrollTo(chartY.toInt().coerceAtLeast(0)) } },
-                  onJumpSaved = if (appState.savedValuations.isNotEmpty()) {
-                    { scope.launch { scrollState.animateScrollTo(savedY.toInt().coerceAtLeast(0)) } }
-                  } else null,
-                )
+                      Row(
+                        modifier = Modifier
+                          .fillMaxSize()
+                          .widthIn(max = 1200.dp)
+                          .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                      ) {
+                        Column(
+                          modifier = Modifier
+                            .weight(0.92f)
+                            .fillMaxHeight()
+                            .verticalScroll(leftScrollState),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                          PopularKaratsSpotlightCard(
+                            metal = activeMetal,
+                            items = popularKarats,
+                            selectedGradeVal = metalState.gradeVal,
+                            onSelectPopularKarat = { gradeVal ->
+                              viewModel.selectGradeFromTable(gradeVal)
+                              activeHubTab = CalculatorHubTab.PIECE
+                              viewModel.selectSubTab(MainSectionTab.CALCULATOR)
+                            },
+                          )
 
-                LiveSyncBanner(
-                  connectionMode = uiState.connectionMode,
-                  isOnline = uiState.isOnline,
-                  isFetchingNow = uiState.isFetchingNow,
-                  statusMessage = uiState.statusMessage,
-                  autoSync = appState.autoSync,
-                  pollSec = appState.pollSec,
-                  lastSyncTime = appState.lastSyncTime,
-                  cachedSnapshot = uiState.cachedSnapshot,
-                  cacheAgeText = uiState.cacheAgeText,
-                  activeMetal = activeMetal,
-                  goldOz = goldOz,
-                  silverOz = silverOz,
-                  pulse = uiState.pricePulse,
-                  onSelectPollSec = viewModel::setPollSec,
-                  onToggleAutoSync = viewModel::toggleAutoSync,
-                  onManualRefresh = viewModel::manualRefresh,
-                  onRestoreCachedPrices = onRestoreCacheClick,
-                )
+                          AppFooterNote(textColor = palette.textMuted)
+                          Spacer(Modifier.height(16.dp))
+                        }
 
-                MetalSwitcherTabs(
-                  activeMetal = activeMetal,
-                  onSelectMetal = viewModel::selectMetal,
-                )
+                        Column(
+                          modifier = Modifier
+                            .weight(1.18f)
+                            .fillMaxHeight()
+                            .verticalScroll(rightScrollState),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                          TradingViewChartCard(
+                            activeMetal = activeMetal,
+                            chartTimeframe = appState.chartTimeframe,
+                            ohlc = ohlcUi,
+                            ohlcBars = activeOhlcHistory,
+                            sessionInfo = uiState.sessionInfo,
+                            isOnline = uiState.isOnline,
+                            isFullscreen = false,
+                            isFetchingOhlc = uiState.isFetchingOhlc,
+                            isRealtimeStreamActive = uiState.isRealtimeStreamActive,
+                            liveSpotUsd = activeOz,
+                            fxRate = fxRate,
+                            priceDirection = if (activeMetal == MetalType.GOLD) uiState.pricePulse.goldDirection else uiState.pricePulse.silverDirection,
+                            connectionMode = uiState.connectionMode,
+                            isFetchingNow = uiState.isFetchingNow,
+                            statusMessage = uiState.statusMessage,
+                            autoSync = appState.autoSync,
+                            lastSyncTime = appState.lastSyncTime,
+                            cachedSnapshot = uiState.cachedSnapshot,
+                            cacheAgeText = uiState.cacheAgeText,
+                            goldOz = goldOz,
+                            silverOz = silverOz,
+                            onToggleAutoSync = viewModel::toggleAutoSync,
+                            onManualRefresh = viewModel::manualRefresh,
+                            onRestoreCachedPrices = onRestoreCacheClick,
+                            onSelectTimeframe = viewModel::setChartTimeframe,
+                            onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
+                            onToggleFullscreen = { isChartFullscreen = true },
+                          )
+                          Spacer(Modifier.height(16.dp))
+                        }
+                      }
+                    } else {
+                      val exchangeScrollState = rememberScrollState()
+                      Column(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .widthIn(max = 600.dp)
+                          .verticalScroll(exchangeScrollState)
+                          .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                      ) {
+                        TradingViewChartCard(
+                          activeMetal = activeMetal,
+                          chartTimeframe = appState.chartTimeframe,
+                          ohlc = ohlcUi,
+                          ohlcBars = activeOhlcHistory,
+                          sessionInfo = uiState.sessionInfo,
+                          isOnline = uiState.isOnline,
+                          isFullscreen = false,
+                          isFetchingOhlc = uiState.isFetchingOhlc,
+                          isRealtimeStreamActive = uiState.isRealtimeStreamActive,
+                          liveSpotUsd = activeOz,
+                          fxRate = fxRate,
+                          priceDirection = if (activeMetal == MetalType.GOLD) uiState.pricePulse.goldDirection else uiState.pricePulse.silverDirection,
+                          connectionMode = uiState.connectionMode,
+                          isFetchingNow = uiState.isFetchingNow,
+                          statusMessage = uiState.statusMessage,
+                          autoSync = appState.autoSync,
+                          lastSyncTime = appState.lastSyncTime,
+                          cachedSnapshot = uiState.cachedSnapshot,
+                          cacheAgeText = uiState.cacheAgeText,
+                          goldOz = goldOz,
+                          silverOz = silverOz,
+                          onToggleAutoSync = viewModel::toggleAutoSync,
+                          onManualRefresh = viewModel::manualRefresh,
+                          onRestoreCachedPrices = onRestoreCacheClick,
+                          onSelectTimeframe = viewModel::setChartTimeframe,
+                          onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
+                          onToggleFullscreen = { isChartFullscreen = true },
+                        )
 
-                PopularKaratsSpotlightCard(
-                  metal = activeMetal,
-                  items = popularKarats,
-                  selectedGradeVal = metalState.gradeVal,
-                  onSelectPopularKarat = { gradeVal ->
-                    viewModel.selectGradeFromTable(gradeVal)
-                    activeHubTab = CalculatorHubTab.PIECE
-                    scope.launch { scrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) }
-                  },
-                  modifier = Modifier.onGloballyPositioned { popularY = it.positionInParent().y },
-                )
+                        PopularKaratsSpotlightCard(
+                          metal = activeMetal,
+                          items = popularKarats,
+                          selectedGradeVal = metalState.gradeVal,
+                          onSelectPopularKarat = { gradeVal ->
+                            viewModel.selectGradeFromTable(gradeVal)
+                            activeHubTab = CalculatorHubTab.PIECE
+                            viewModel.selectSubTab(MainSectionTab.CALCULATOR)
+                          },
+                        )
 
-                UnifiedCalculatorHubCard(
-                  activeTab = activeHubTab,
-                  onSelectTab = { activeHubTab = it },
-                  activeMetal = activeMetal,
-                  metalState = metalState,
-                  fxInput = appState.fxInput,
-                  fxSource = appState.fxSource,
-                  fxAuto = appState.fxAuto,
-                  fxRate = fxRate,
-                  fxApiRate = appState.fxApiRate,
-                  goldSilverRatio = goldSilverRatio,
-                  autoSync = appState.autoSync,
-                  isOnline = uiState.isOnline,
-                  pollSec = appState.pollSec,
-                  gramRows = gramRows,
-                  pieceBreakdown = pieceBreakdown,
-                  reverseBudgetResult = reverseBudgetResult,
-                  copiedFeedback = copiedFeedback,
-                  savedFeedback = savedFeedback,
-                  onOzChange = viewModel::onOzInputChange,
-                  onFxSourceChange = viewModel::onFxSourceChange,
-                  onToggleFxAuto = viewModel::toggleFxAuto,
-                  onFxInputChange = viewModel::onFxInputChange,
-                  onAdjustFxBy = viewModel::adjustFxBy,
-                  onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
-                  onSelectGradeFromTable = viewModel::selectGradeFromTable,
-                  onGradeChange = viewModel::onPieceGradeChange,
-                  onWeightChange = viewModel::onWeightInputChange,
-                  onWeightUnitChange = viewModel::onWeightUnitChange,
-                  onApplyChip = viewModel::applyWeightChip,
-                  onMakingFeeChange = viewModel::onMakingFeeChange,
-                  onMakingTypeChange = viewModel::onMakingTypeChange,
-                  onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
-                  onSpreadInputChange = viewModel::onSpreadInputChange,
-                  onSpreadModeChange = viewModel::onSpreadModeChange,
-                  onSpreadScopeChange = viewModel::onSpreadScopeChange,
-                  onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
-                  onCopyInvoice = onCopyInvoiceClick,
-                  onSaveValuation = onSaveValuationClick,
-                  onShareInvoice = onShareInvoiceClick,
-                  onBudgetChange = viewModel::onBudgetInputChange,
-                  onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
-                  modifier = Modifier.onGloballyPositioned { hubY = it.positionInParent().y },
-                )
+                        AppFooterNote(textColor = palette.textMuted)
+                        Spacer(Modifier.height(16.dp))
+                      }
+                    }
+                  }
 
-                TradingViewChartCard(
-                  activeMetal = activeMetal,
-                  chartTimeframe = appState.chartTimeframe,
-                  ohlc = ohlcUi,
-                  sessionInfo = uiState.sessionInfo,
-                  isOnline = uiState.isOnline,
-                  isFullscreen = false,
-                  onSelectTimeframe = viewModel::setChartTimeframe,
-                  onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
-                  onToggleFullscreen = { isChartFullscreen = true },
-                  modifier = Modifier.onGloballyPositioned { chartY = it.positionInParent().y },
-                )
+                  MainSectionTab.CALCULATOR -> {
+                    if (isExpandedScreen) {
+                      val leftScroll = rememberScrollState()
+                      val rightScroll = rememberScrollState()
+                      Row(
+                        modifier = Modifier
+                          .fillMaxSize()
+                          .widthIn(max = 1200.dp)
+                          .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                      ) {
+                        Column(
+                          modifier = Modifier
+                            .weight(0.9f)
+                            .fillMaxHeight()
+                            .verticalScroll(leftScroll),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                          MetalIdentityBanner(metal = activeMetal)
 
-                SavedValuationsCard(
-                  items = appState.savedValuations,
-                  onCopyItem = { item ->
-                    copyToClipboard(item.fullSummary)
-                    showToastMessage("تم نسخ التسعيرة المحفوظة إلى الحافظة ✓")
-                  },
-                  onDeleteItem = viewModel::deleteSavedValuation,
-                  onClearAll = viewModel::clearSavedValuations,
-                  modifier = Modifier.onGloballyPositioned { savedY = it.positionInParent().y },
-                )
+                          PopularKaratsSpotlightCard(
+                            metal = activeMetal,
+                            items = popularKarats,
+                            selectedGradeVal = metalState.gradeVal,
+                            onSelectPopularKarat = { gradeVal ->
+                              viewModel.selectGradeFromTable(gradeVal)
+                              activeHubTab = CalculatorHubTab.PIECE
+                              scope.launch { rightScroll.animateScrollTo(0) }
+                            },
+                          )
 
-                AppFooterNote(textColor = palette.textMuted)
+                          SavedValuationsCard(
+                            items = appState.savedValuations,
+                            onCopyItem = { item ->
+                              copyToClipboard(item.fullSummary)
+                              showToastMessage("تم نسخ التسعيرة المحفوظة إلى الحافظة ✓")
+                            },
+                            onDeleteItem = viewModel::deleteSavedValuation,
+                            onClearAll = viewModel::clearSavedValuations,
+                          )
 
-                Spacer(Modifier.height(16.dp))
+                          AppFooterNote(textColor = palette.textMuted)
+                          Spacer(Modifier.height(16.dp))
+                        }
+
+                        Column(
+                          modifier = Modifier
+                            .weight(1.1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rightScroll),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                          UnifiedCalculatorHubCard(
+                            activeTab = activeHubTab,
+                            onSelectTab = { activeHubTab = it },
+                            activeMetal = activeMetal,
+                            metalState = metalState,
+                            fxInput = appState.fxInput,
+                            fxSource = appState.fxSource,
+                            fxAuto = appState.fxAuto,
+                            fxRate = fxRate,
+                            fxApiRate = appState.fxApiRate,
+                            goldSilverRatio = goldSilverRatio,
+                            autoSync = appState.autoSync,
+                            isOnline = uiState.isOnline,
+                            pollSec = appState.pollSec,
+                            gramRows = gramRows,
+                            pieceBreakdown = pieceBreakdown,
+                            reverseBudgetResult = reverseBudgetResult,
+                            copiedFeedback = copiedFeedback,
+                            savedFeedback = savedFeedback,
+                            onOzChange = viewModel::onOzInputChange,
+                            onFxSourceChange = viewModel::onFxSourceChange,
+                            onToggleFxAuto = viewModel::toggleFxAuto,
+                            onFxInputChange = viewModel::onFxInputChange,
+                            onAdjustFxBy = viewModel::adjustFxBy,
+                            onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
+                            onSelectGradeFromTable = viewModel::selectGradeFromTable,
+                            onGradeChange = viewModel::onPieceGradeChange,
+                            onWeightChange = viewModel::onWeightInputChange,
+                            onWeightUnitChange = viewModel::onWeightUnitChange,
+                            onApplyChip = viewModel::applyWeightChip,
+                            onMakingFeeChange = viewModel::onMakingFeeChange,
+                            onMakingTypeChange = viewModel::onMakingTypeChange,
+                            onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
+                            onSpreadInputChange = viewModel::onSpreadInputChange,
+                            onSpreadModeChange = viewModel::onSpreadModeChange,
+                            onSpreadScopeChange = viewModel::onSpreadScopeChange,
+                            onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
+                            onCopyInvoice = onCopyInvoiceClick,
+                            onSaveValuation = onSaveValuationClick,
+                            onShareInvoice = onShareInvoiceClick,
+                            onBudgetChange = viewModel::onBudgetInputChange,
+                            onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
+                          )
+                          Spacer(Modifier.height(16.dp))
+                        }
+                      }
+                    } else {
+                      val calcScrollState = rememberScrollState()
+                      var hubY by remember { mutableFloatStateOf(0f) }
+
+                      Column(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .widthIn(max = 600.dp)
+                          .verticalScroll(calcScrollState)
+                          .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                      ) {
+                        MetalIdentityBanner(metal = activeMetal)
+
+                        PopularKaratsSpotlightCard(
+                          metal = activeMetal,
+                          items = popularKarats,
+                          selectedGradeVal = metalState.gradeVal,
+                          onSelectPopularKarat = { gradeVal ->
+                            viewModel.selectGradeFromTable(gradeVal)
+                            activeHubTab = CalculatorHubTab.PIECE
+                            scope.launch { calcScrollState.animateScrollTo(hubY.toInt().coerceAtLeast(0)) }
+                          },
+                        )
+
+                        UnifiedCalculatorHubCard(
+                          activeTab = activeHubTab,
+                          onSelectTab = { activeHubTab = it },
+                          activeMetal = activeMetal,
+                          metalState = metalState,
+                          fxInput = appState.fxInput,
+                          fxSource = appState.fxSource,
+                          fxAuto = appState.fxAuto,
+                          fxRate = fxRate,
+                          fxApiRate = appState.fxApiRate,
+                          goldSilverRatio = goldSilverRatio,
+                          autoSync = appState.autoSync,
+                          isOnline = uiState.isOnline,
+                          pollSec = appState.pollSec,
+                          gramRows = gramRows,
+                          pieceBreakdown = pieceBreakdown,
+                          reverseBudgetResult = reverseBudgetResult,
+                          copiedFeedback = copiedFeedback,
+                          savedFeedback = savedFeedback,
+                          onOzChange = viewModel::onOzInputChange,
+                          onFxSourceChange = viewModel::onFxSourceChange,
+                          onToggleFxAuto = viewModel::toggleFxAuto,
+                          onFxInputChange = viewModel::onFxInputChange,
+                          onAdjustFxBy = viewModel::adjustFxBy,
+                          onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
+                          onSelectGradeFromTable = viewModel::selectGradeFromTable,
+                          onGradeChange = viewModel::onPieceGradeChange,
+                          onWeightChange = viewModel::onWeightInputChange,
+                          onWeightUnitChange = viewModel::onWeightUnitChange,
+                          onApplyChip = viewModel::applyWeightChip,
+                          onMakingFeeChange = viewModel::onMakingFeeChange,
+                          onMakingTypeChange = viewModel::onMakingTypeChange,
+                          onMakingCurrencyChange = viewModel::onMakingCurrencyChange,
+                          onSpreadInputChange = viewModel::onSpreadInputChange,
+                          onSpreadModeChange = viewModel::onSpreadModeChange,
+                          onSpreadScopeChange = viewModel::onSpreadScopeChange,
+                          onSpreadCurrencyChange = viewModel::onSpreadCurrencyChange,
+                          onCopyInvoice = onCopyInvoiceClick,
+                          onSaveValuation = onSaveValuationClick,
+                          onShareInvoice = onShareInvoiceClick,
+                          onBudgetChange = viewModel::onBudgetInputChange,
+                          onBudgetCurrencyChange = viewModel::onBudgetCurrencyChange,
+                          modifier = Modifier.onGloballyPositioned { hubY = it.positionInParent().y },
+                        )
+
+                        SavedValuationsCard(
+                          items = appState.savedValuations,
+                          onCopyItem = { item ->
+                            copyToClipboard(item.fullSummary)
+                            showToastMessage("تم نسخ التسعيرة المحفوظة إلى الحافظة ✓")
+                          },
+                          onDeleteItem = viewModel::deleteSavedValuation,
+                          onClearAll = viewModel::clearSavedValuations,
+                        )
+
+                        AppFooterNote(textColor = palette.textMuted)
+                        Spacer(Modifier.height(16.dp))
+                      }
+                    }
+                  }
+
+                  MainSectionTab.CURRENCY -> {
+                    val currencyScrollState = rememberScrollState()
+                    Column(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = if (isExpandedScreen) 920.dp else 600.dp)
+                        .verticalScroll(currencyScrollState)
+                        .padding(horizontal = horizPad, vertical = 14.dp),
+                      verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                      DedicatedCurrencyExchangeContent(
+                        fxInput = appState.fxInput,
+                        fxSource = appState.fxSource,
+                        fxAuto = appState.fxAuto,
+                        fxRate = fxRate,
+                        fxApiRate = appState.fxApiRate,
+                        goldOz = goldOz,
+                        silverOz = silverOz,
+                        goldSilverRatio = goldSilverRatio,
+                        onFxSourceChange = viewModel::onFxSourceChange,
+                        onToggleFxAuto = viewModel::toggleFxAuto,
+                        onFxInputChange = viewModel::onFxInputChange,
+                        onAdjustFxBy = viewModel::adjustFxBy,
+                        onApplyQuickFxPreset = viewModel::applyQuickFxPreset,
+                      )
+                      AppFooterNote(textColor = palette.textMuted)
+                      Spacer(Modifier.height(16.dp))
+                    }
+                  }
+                }
               }
             }
           }
@@ -617,9 +696,15 @@ fun GoldSilverCalculatorScreen(
               activeMetal = activeMetal,
               chartTimeframe = appState.chartTimeframe,
               ohlc = ohlcUi,
+              ohlcBars = activeOhlcHistory,
               sessionInfo = uiState.sessionInfo,
               isOnline = uiState.isOnline,
               isFullscreen = true,
+              isFetchingOhlc = uiState.isFetchingOhlc,
+              isRealtimeStreamActive = uiState.isRealtimeStreamActive,
+              liveSpotUsd = activeOz,
+              fxRate = fxRate,
+              priceDirection = if (activeMetal == MetalType.GOLD) uiState.pricePulse.goldDirection else uiState.pricePulse.silverDirection,
               onSelectTimeframe = viewModel::setChartTimeframe,
               onRefreshOhlc = { viewModel.fetchOhlcForActive(force = true) },
               onToggleFullscreen = { isChartFullscreen = false },

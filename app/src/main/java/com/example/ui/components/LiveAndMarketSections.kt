@@ -1,13 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,26 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CandlestickChart
+import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,8 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.MarketTimeUtils
-import com.example.model.CachedMarketSnapshot
-import com.example.model.ConnectionMode
+import com.example.model.MainSectionTab
 import com.example.model.MetalType
 import com.example.model.PopularKaratUi
 import com.example.model.PricePulse
@@ -75,10 +61,8 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.SilverAccent
 import com.example.ui.theme.SilverHighlight
 import com.example.ui.theme.SilverInk
-import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.TrendDown
 import com.example.ui.theme.TrendUp
-import com.example.ui.theme.TrendUpBg
 import kotlin.math.abs
 
 @Composable
@@ -182,357 +166,6 @@ fun TopHeaderBar(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LiveSyncBanner(
-  connectionMode: ConnectionMode,
-  isOnline: Boolean,
-  isFetchingNow: Boolean,
-  statusMessage: String,
-  autoSync: Boolean,
-  pollSec: Int,
-  lastSyncTime: String,
-  cachedSnapshot: CachedMarketSnapshot,
-  cacheAgeText: String,
-  activeMetal: MetalType,
-  goldOz: Double?,
-  silverOz: Double?,
-  pulse: PricePulse,
-  onSelectPollSec: (Int) -> Unit,
-  onToggleAutoSync: () -> Unit,
-  onManualRefresh: () -> Unit,
-  onRestoreCachedPrices: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val palette = LocalCalcPalette.current
-  val haptics = LocalHapticFeedback.current
-  val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-  val pulseAlpha by infiniteTransition.animateFloat(
-    initialValue = 1f,
-    targetValue = 0.35f,
-    animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-    label = "pulseAlpha",
-  )
-  val spinAngle by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
-    label = "refreshSpin",
-  )
-
-  val dotColor = when (connectionMode) {
-    ConnectionMode.ONLINE -> TrendUp
-    ConnectionMode.LOADING -> palette.accent
-    ConnectionMode.OFFLINE, ConnectionMode.MANUAL_PAUSED -> StatusWarning
-  }
-
-  val cachedDiffersFromCurrent = remember(cachedSnapshot, goldOz, silverOz) {
-    val gDiff = cachedSnapshot.goldOzUsd != null && (goldOz == null || abs(cachedSnapshot.goldOzUsd - goldOz) > 0.01)
-    val sDiff = cachedSnapshot.silverOzUsd != null && (silverOz == null || abs(cachedSnapshot.silverOzUsd - silverOz) > 0.01)
-    gDiff || sDiff
-  }
-
-  Column(
-    modifier = modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(18.dp))
-      .background(
-        Brush.verticalGradient(
-          listOf(palette.elevated.copy(alpha = 0.96f), palette.cardInner.copy(alpha = 0.96f)),
-        ),
-      )
-      .border(
-        width = 1.1.dp,
-        brush = Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.45f), palette.border)),
-        shape = RoundedCornerShape(18.dp),
-      )
-      .padding(13.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Row(
-        modifier = Modifier.weight(1f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .size(10.dp)
-            .alpha(if (connectionMode == ConnectionMode.ONLINE || connectionMode == ConnectionMode.LOADING) pulseAlpha else 1f)
-            .clip(CircleShape)
-            .background(dotColor),
-        )
-        Text(
-          text = statusMessage,
-          style = MaterialTheme.typography.labelMedium,
-          color = palette.textPrimary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Spacer(Modifier.width(6.dp))
-      Icon(
-        imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
-        contentDescription = if (isOnline) "متصل بالإنترنت" else "غير متصل بالإنترنت",
-        tint = if (isOnline) TrendUp else StatusWarning,
-        modifier = Modifier.size(18.dp),
-      )
-    }
-
-    FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(9.dp))
-          .background(palette.cardInner)
-          .border(1.dp, palette.border, RoundedCornerShape(9.dp))
-          .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-      ) {
-        listOf(1, 2, 5).forEach { sec ->
-          val active = pollSec == sec
-          Box(
-            modifier = Modifier
-              .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(7.dp))
-              .background(if (active) palette.accentTint else Color.Transparent)
-              .then(if (active) Modifier.border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(7.dp)) else Modifier)
-              .clickable {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSelectPollSec(sec)
-              }
-              .testTag("poll_rate_${sec}s")
-              .padding(horizontal = 10.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = "${sec}ث",
-              style = MaterialTheme.typography.labelMedium,
-              color = if (active) palette.accentHighlight else palette.textMuted,
-            )
-          }
-        }
-      }
-
-      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-          modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (autoSync) TrendUpBg else palette.border.copy(alpha = 0.45f))
-            .border(1.dp, if (autoSync) TrendUp else palette.border, RoundedCornerShape(9.dp))
-            .clickable {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onToggleAutoSync()
-            }
-            .testTag("toggle_auto_sync_button")
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = if (autoSync) "تلقائي: مفعّل" else "تلقائي: متوقف",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (autoSync) TrendUp else palette.textPrimary,
-          )
-        }
-
-        Row(
-          modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(palette.border.copy(alpha = 0.5f))
-            .border(1.dp, palette.border, RoundedCornerShape(9.dp))
-            .clickable {
-              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              onManualRefresh()
-            }
-            .testTag("manual_refresh_button")
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Default.Refresh,
-            contentDescription = "تحديث الأسعار الآن",
-            tint = palette.textPrimary,
-            modifier = Modifier
-              .size(16.dp)
-              .rotate(if (isFetchingNow) spinAngle else 0f),
-          )
-          Text(
-            text = "تحديث",
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.textPrimary,
-          )
-        }
-      }
-    }
-
-    AnimatedVisibility(visible = cachedSnapshot.hasAnyPrice && (!isOnline || !autoSync || cachedDiffersFromCurrent)) {
-      val activeCachedSource = if (activeMetal == MetalType.GOLD) cachedSnapshot.goldSource else cachedSnapshot.silverSource
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(10.dp))
-          .background(StatusWarning.copy(alpha = 0.11f))
-          .border(1.dp, StatusWarning.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-          .padding(horizontal = 10.dp, vertical = 8.dp)
-          .testTag("offline_cache_banner"),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Default.History,
-              contentDescription = "ذاكرة التخزين المؤقت",
-              tint = StatusWarning,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = if (!isOnline) "عرض الأسعار من ذاكرة التخزين المؤقت" else "آخر أسعار مخزّنة من الإنترنت",
-              style = MaterialTheme.typography.labelMedium,
-              color = StatusWarning,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-          if (cacheAgeText.isNotEmpty()) {
-            Text(
-              text = cacheAgeText,
-              style = MaterialTheme.typography.labelSmall,
-              color = palette.accentHighlight,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = "تاريخ آخر تحديث: ${cachedSnapshot.fetchedAtFormatted.ifBlank { lastSyncTime }}",
-              style = MaterialTheme.typography.labelSmall,
-              color = palette.textPrimary,
-            )
-            if (!activeCachedSource.isNullOrBlank()) {
-              Text(
-                text = "المصدر المحفوظ: $activeCachedSource",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = palette.textMuted,
-              )
-            }
-          }
-
-          if (cachedDiffersFromCurrent) {
-            Spacer(Modifier.width(8.dp))
-            Row(
-              modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.accentTint)
-                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
-                .clickable {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  onRestoreCachedPrices()
-                }
-                .testTag("restore_cache_button")
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Default.Restore,
-                contentDescription = "استعادة سعر الكاش",
-                tint = palette.accentHighlight,
-                modifier = Modifier.size(14.dp),
-              )
-              Text(
-                text = "استعادة الكاش",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.accentHighlight,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-        }
-      }
-    }
-
-    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      val syncDisplay = when {
-        cachedSnapshot.fetchedAtFormatted.isNotBlank() && cacheAgeText.isNotBlank() ->
-          "آخر تحديث: ${cachedSnapshot.fetchedAtFormatted} ($cacheAgeText)"
-        lastSyncTime.isNotBlank() ->
-          "آخر تحديث: $lastSyncTime"
-        else ->
-          "آخر تحديث: بانتظار الاتصال الأول"
-      }
-      Text(
-        text = syncDisplay,
-        style = MaterialTheme.typography.labelSmall,
-        color = palette.textMuted,
-        modifier = Modifier.weight(1f),
-      )
-      Spacer(Modifier.width(8.dp))
-      CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        val goldColor by animateColorAsState(
-          targetValue = when {
-            pulse.goldDirection > 0 -> TrendUp
-            pulse.goldDirection < 0 -> TrendDown
-            else -> palette.accentHighlight
-          },
-          label = "goldTickColor",
-        )
-        val silverColor by animateColorAsState(
-          targetValue = when {
-            pulse.silverDirection > 0 -> TrendUp
-            pulse.silverDirection < 0 -> TrendDown
-            else -> palette.accentHighlight
-          },
-          label = "silverTickColor",
-        )
-        val silverDec = if (silverOz != null && abs(silverOz * 100.0 - kotlin.math.round(silverOz * 100.0)) >= 0.05) 3 else 2
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text(
-            text = "XAU: ${if (goldOz != null) "$${MarketTimeUtils.formatNumber(goldOz, 2)}" else "—"}",
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-            color = goldColor,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "XAG: ${if (silverOz != null) "$${MarketTimeUtils.formatNumber(silverOz, silverDec)}" else "—"}",
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-            color = silverColor,
-            fontWeight = FontWeight.Bold,
-          )
-        }
-      }
-    }
-  }
-}
-
 @Composable
 fun MetalSwitcherTabs(
   activeMetal: MetalType,
@@ -618,6 +251,233 @@ private fun MetalTabButton(
       color = if (selected) selectedInk else palette.textMuted,
       fontWeight = FontWeight.Bold,
     )
+  }
+}
+
+@Composable
+fun PinnedRoyalMetalNavHeader(
+  activeMetal: MetalType,
+  activeSubTab: MainSectionTab,
+  goldOz: Double?,
+  silverOz: Double?,
+  pulse: PricePulse,
+  onSelectMetal: (MetalType) -> Unit,
+  onSelectSubTab: (MainSectionTab) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalCalcPalette.current
+  val haptics = LocalHapticFeedback.current
+  val silverDec = if (silverOz != null && abs(silverOz * 100.0 - kotlin.math.round(silverOz * 100.0)) >= 0.05) 3 else 2
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
+  ) {
+    // Primary Pinned Metal Tabs: الذهب | الفضة
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .background(
+          Brush.verticalGradient(
+            listOf(palette.elevated.copy(alpha = 0.98f), palette.cardInner.copy(alpha = 0.98f)),
+          ),
+        )
+        .border(1.3.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+        .padding(4.dp)
+        .testTag("pinned_primary_metal_tabs"),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      PrimaryMetalNavTab(
+        title = "الذهب",
+        symbolLabel = "XAU",
+        priceText = if (goldOz != null) "$${MarketTimeUtils.formatNumber(goldOz, 2)}" else "—",
+        dotColor = GoldAccent,
+        selected = activeMetal == MetalType.GOLD,
+        selectedBrush = Brush.verticalGradient(listOf(GoldHighlight, GoldAccent)),
+        selectedInk = GoldInk,
+        pulseDirection = pulse.goldDirection,
+        tag = "tab_gold",
+        onClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectMetal(MetalType.GOLD)
+        },
+        modifier = Modifier.weight(1f),
+      )
+
+      PrimaryMetalNavTab(
+        title = "الفضة",
+        symbolLabel = "XAG",
+        priceText = if (silverOz != null) "$${MarketTimeUtils.formatNumber(silverOz, silverDec)}" else "—",
+        dotColor = SilverAccent,
+        selected = activeMetal == MetalType.SILVER,
+        selectedBrush = Brush.verticalGradient(listOf(SilverHighlight, SilverAccent)),
+        selectedInk = SilverInk,
+        pulseDirection = pulse.silverDirection,
+        tag = "tab_silver",
+        onClick = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          onSelectMetal(MetalType.SILVER)
+        },
+        modifier = Modifier.weight(1f),
+      )
+    }
+
+    // Secondary Pinned Sub-Tabs under active metal: البورصة | الحاسبة والميزان | الصيرفة
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(14.dp))
+        .background(palette.surface.copy(alpha = 0.96f))
+        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+        .padding(4.dp)
+        .testTag("pinned_main_tabs_bar"),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      MainSectionTab.entries.forEach { tab ->
+        val selected = activeSubTab == tab
+        val icon = when (tab) {
+          MainSectionTab.EXCHANGE -> Icons.Default.CandlestickChart
+          MainSectionTab.CALCULATOR -> Icons.Default.Calculate
+          MainSectionTab.CURRENCY -> Icons.Default.CurrencyExchange
+        }
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+              if (selected) {
+                Modifier
+                  .background(palette.accentTint)
+                  .border(1.2.dp, palette.accent.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+              } else {
+                Modifier.background(Color.Transparent)
+              },
+            )
+            .clickable {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onSelectSubTab(tab)
+            }
+            .testTag(tab.tag)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = tab.title,
+            tint = if (selected) palette.accentHighlight else palette.textMuted,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(Modifier.width(5.dp))
+          Text(
+            text = tab.shortTitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) palette.accentHighlight else palette.textPrimary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrimaryMetalNavTab(
+  title: String,
+  symbolLabel: String,
+  priceText: String,
+  dotColor: Color,
+  selected: Boolean,
+  selectedBrush: Brush,
+  selectedInk: Color,
+  pulseDirection: Int,
+  tag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = LocalCalcPalette.current
+  val priceColor by animateColorAsState(
+    targetValue = when {
+      pulseDirection > 0 && !selected -> TrendUp
+      pulseDirection < 0 && !selected -> TrendDown
+      selected -> selectedInk
+      else -> palette.accentHighlight
+    },
+    label = "primaryMetalTabPriceColor",
+  )
+
+  Row(
+    modifier = modifier
+      .heightIn(min = 50.dp)
+      .clip(RoundedCornerShape(12.dp))
+      .then(
+        if (selected) {
+          Modifier
+            .background(selectedBrush)
+            .border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+        } else {
+          Modifier.background(Color.Transparent)
+        },
+      )
+      .clickable(onClick = onClick)
+      .testTag(tag)
+      .padding(horizontal = 10.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Row(
+      modifier = Modifier.weight(1f, fill = false),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(10.dp)
+          .clip(CircleShape)
+          .background(if (selected) selectedInk.copy(alpha = 0.78f) else dotColor),
+      )
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+        color = if (selected) selectedInk else palette.textPrimary,
+        fontWeight = FontWeight.ExtraBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = symbolLabel,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 11.sp),
+        color = if (selected) selectedInk.copy(alpha = 0.72f) else palette.textMuted,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+      )
+    }
+
+    Spacer(Modifier.width(4.dp))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(
+        modifier = Modifier
+          .clip(RoundedCornerShape(8.dp))
+          .background(if (selected) selectedInk.copy(alpha = 0.12f) else palette.surface)
+          .padding(horizontal = 7.dp, vertical = 3.dp),
+      ) {
+        Text(
+          text = priceText,
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = MonoFontFamily,
+            fontSize = 12.sp,
+            fontFeatureSettings = "tnum",
+          ),
+          color = priceColor,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+        )
+      }
+    }
   }
 }
 
@@ -734,11 +594,12 @@ fun PopularKaratsSpotlightCard(
         ),
       )
       .border(
-        width = 1.3.dp,
-        brush = Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.72f), palette.border)),
+        width = 1.4.dp,
+        brush = Brush.verticalGradient(listOf(palette.accentHighlight.copy(alpha = 0.72f), palette.border)),
         shape = RoundedCornerShape(18.dp),
       )
-      .padding(13.dp)
+      .royalCardFrame(palette, emphasized = true)
+      .padding(14.dp)
       .testTag("popular_karats_spotlight"),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -758,17 +619,21 @@ fun PopularKaratsSpotlightCard(
           tint = palette.accentHighlight,
           modifier = Modifier.size(18.dp),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = if (metal == MetalType.GOLD) "أسعار الذهب الأكثر شعبية (21 و 24)" else "أسعار الفضة الأكثر شعبية (999 و 925)",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp),
             color = palette.accentHighlight,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
           Text(
             text = "سعر الغرام المباشر والمثقال • اضغط على أي عيار للتسعير الفوري",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
             color = palette.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
@@ -822,7 +687,7 @@ fun PopularKaratsSpotlightCard(
             }
             Text(
               text = if (selected) "مختار ✓" else "للغرام",
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+              style = MaterialTheme.typography.labelSmall,
               color = if (selected) palette.accentHighlight else palette.textMuted,
               fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             )
@@ -830,7 +695,7 @@ fun PopularKaratsSpotlightCard(
 
           Text(
             text = item.subtitle,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall,
             color = palette.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -839,16 +704,26 @@ fun PopularKaratsSpotlightCard(
           CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
               text = item.usdPerGramText,
-              style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily, fontSize = 20.sp),
+              style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = MonoFontFamily,
+                fontSize = 20.sp,
+                fontFeatureSettings = "tnum",
+              ),
               color = palette.accentHighlight,
               fontWeight = FontWeight.Bold,
+              maxLines = 1,
             )
             if (item.iqdPerGramText.isNotEmpty()) {
               Text(
                 text = item.iqdPerGramText,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontSize = 12.5.sp,
+                  fontFeatureSettings = "tnum",
+                ),
                 color = palette.textPrimary,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
               )
             }
           }
@@ -865,22 +740,33 @@ fun PopularKaratsSpotlightCard(
             ) {
               Text(
                 text = item.benchmarkLabel,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = palette.accent,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
               )
               CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                   text = item.benchmarkUsdText,
-                  style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = MonoFontFamily,
+                    fontSize = 12.5.sp,
+                    fontFeatureSettings = "tnum",
+                  ),
                   color = palette.textPrimary,
                   fontWeight = FontWeight.Bold,
+                  maxLines = 1,
                 )
                 if (!item.benchmarkIqdText.isNullOrEmpty()) {
                   Text(
                     text = item.benchmarkIqdText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      fontFamily = MonoFontFamily,
+                      fontSize = 11.sp,
+                      fontFeatureSettings = "tnum",
+                    ),
                     color = palette.textMuted,
+                    maxLines = 1,
                   )
                 }
               }
@@ -929,7 +815,7 @@ fun PopularKaratsSpotlightCard(
               )
               Text(
                 text = "للغرام",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                style = MaterialTheme.typography.labelSmall,
                 color = palette.textMuted,
               )
             }
